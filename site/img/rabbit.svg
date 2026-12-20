@@ -1,10 +1,14 @@
-<svg width="160" height="130" xmlns="http://www.w3.org/2000/svg" viewBox="-62 -70 124 116" role="img" aria-label="귀가 작은 통통한 토끼"><g stroke="#3B2E2A" stroke-width="3.2" stroke-linejoin="round" fill="#FFFDF7">
-      <ellipse cx="-16" cy="-46" rx="9" ry="16" transform="rotate(-12 -16 -46)"/>
-      <ellipse cx="16" cy="-46" rx="9" ry="16" transform="rotate(12 16 -46)"/>
-      <ellipse cx="-18" cy="37" rx="10" ry="5"/><ellipse cx="18" cy="37" rx="10" ry="5"/>
-      <ellipse cx="0" cy="0" rx="48" ry="38"/>
-      <circle cx="-34" cy="7" r="16"/><circle cx="34" cy="7" r="16"/></g>
-    <ellipse cx="-16" cy="-44" rx="4" ry="9" transform="rotate(-12 -16 -44)" fill="#F6C3CC"/>
-    <ellipse cx="16" cy="-44" rx="4" ry="9" transform="rotate(12 16 -44)" fill="#F6C3CC"/>
-    <g fill="#FFFDF7"><ellipse cx="0" cy="0" rx="46.4" ry="36.4"/>
-      <circle cx="-34" cy="7" r="14.4"/><circle cx="34" cy="7" r="14.4"/></g><ellipse cx="-14" cy="-7" rx="3.6" ry="5" fill="#2E2422"/><ellipse cx="14" cy="-7" rx="3.6" ry="5" fill="#2E2422"/><ellipse cx="-23" cy="6" rx="6" ry="3.4" fill="#F7B3BF"/><ellipse cx="23" cy="6" rx="6" ry="3.4" fill="#F7B3BF"/><path d="M-3 0 Q0 -1.4 3 0 Q1.4 2.4 0 2.6 Q-1.4 2.4 -3 0 Z" fill="#C98B86" stroke="#3B2E2A" stroke-width="0.8" stroke-linejoin="round"/><path d="M0 2.6 L0 4.4 M-4.4 5.8 Q-2.2 8.6 0 4.4 Q2.2 8.6 4.4 5.8" fill="none" stroke="#2E2422" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<svg
+ xmlns="http://www.w3.org/2000/svg" viewBox="-56 -76 112 128" role="img" aria-label="귀가 작은 통통한 토끼"><g stroke="#3B2E2A" stroke-width="3.2" stroke-linejoin="round" fill="#FFFDF7">
+      <ellipse cx="-15" cy="-60" rx="8" ry="13" transform="rotate(-18 -15 -60)"/><ellipse cx="15" cy="-60" rx="8" ry="13" transform="rotate(22 15 -60)"/>
+      <ellipse cx="-22" cy="45" rx="10" ry="4.6"/><ellipse cx="22" cy="45" rx="10" ry="4.6"/>
+      <ellipse cx="0" cy="15" rx="50" ry="33"/></g>
+    <ellipse cx="-17.3" cy="-59" rx="3" ry="8.5" transform="rotate(-18 -15 -60)" fill="#F6C3CC"/><ellipse cx="17.3" cy="-59" rx="3" ry="8.5" transform="rotate(22 15 -60)" fill="#F6C3CC"/>
+    <g stroke="#3B2E2A" stroke-width="3.2" fill="#FFFDF7">
+      <ellipse cx="0" cy="-20" rx="33" ry="28"/>
+      <circle cx="-25" cy="-6" r="10"/><circle cx="25" cy="-6" r="10"/></g>
+    <g fill="#FFFDF7"><ellipse cx="0" cy="-20" rx="31.4" ry="26.4"/>
+      <circle cx="-25" cy="-6" r="8.4"/><circle cx="25" cy="-6" r="8.4"/></g>
+    <g stroke="#3B2E2A" stroke-width="3.2" fill="#FFFDF7">
+      <ellipse cx="-13" cy="12" rx="6.5" ry="7.5" transform="rotate(12 -13 12)"/>
+      <ellipse cx="13" cy="12" rx="6.5" ry="7.5" transform="rotate(-12 13 12)"/></g><ellipse cx="-15" cy="-22" rx="3.2" ry="4.3" fill="#2E2422"/><ellipse cx="15" cy="-22" rx="3.2" ry="4.3" fill="#2E2422"/><ellipse cx="-22" cy="-11" rx="5.5" ry="3" fill="#F7B3BF"/><ellipse cx="22" cy="-11" rx="5.5" ry="3" fill="#F7B3BF"/><g transform="translate(0 -15)"><path d="M-3 0 Q0 -1.4 3 0 Q1.4 2.4 0 2.6 Q-1.4 2.4 -3 0 Z" fill="#C98B86" stroke="#3B2E2A" stroke-width="0.8" stroke-linejoin="round"/><path d="M0 2.6 L0 4.4 M-4.4 5.8 Q-2.2 8.6 0 4.4 Q2.2 8.6 4.4 5.8" fill="none" stroke="#2E2422" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g></svg>

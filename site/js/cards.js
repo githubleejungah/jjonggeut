@@ -17,8 +17,12 @@ function cleanupReview() {
   reviewView.players.clear();
 }
 
-// 카드 → 표현·문장 (카드에는 콘텐츠 id와 표현 번호만 담겨 있다)
+// 카드 → 표현·문장 (콘텐츠 카드에는 콘텐츠 id와 표현 번호만 담겨 있다)
+// 붙여 넣은 단어는 글자가 카드에 있다. 콘텐츠(c)와 원음이 없고, 예문은 없을 수 있다
 function cardInfo(card) {
+  if (card.id.startsWith("w:")) {
+    return { c: null, s: null, e: { text: card.text, ipa: card.ipa, meaning_ko: card.ko, type: "word" } };
+  }
   const c = state.contents.find((x) => x.id === card.content_id);
   const e = c?.expressions?.[card.expr];
   return c && e ? { c, e, s: c.sentences[e.sentence] } : null;
@@ -116,22 +120,28 @@ function renderReview() {
             h("span", { class: "grade-next" }, t("review.in", { d: nextDays(conf, ok) }))))));
     };
 
-    const blank = s.en.includes(e.match) ? s.en.replace(e.match, " ____ ") : s.en;
+    // 예문: 내가 만든 예문이 있으면 그것을 먼저 보여 준다 (AC-22). 원래 문장은 답에서 함께 보여 준다
+    const found = card.mine && Words.findIn(card.mine, e.text);
+    const ex = card.mine ? { en: card.mine, ko: card.mine_ko, match: found } : s && { en: s.en, ko: s.ko, match: e.match };
+    // 뜻 → 표현 문제에서 예문 속 표현을 찾지 못하면 답이 보이므로 예문을 숨긴다
+    const blank = ex && (ex.match && ex.en.includes(ex.match) ? ex.en.replace(ex.match, " ____ ") : card.mine ? null : ex.en);
+    const marked = (x) => h("p", { class: "sent-en", lang: "en" }, ...(x.match ? markText(x.en, x.match) : [x.en]));
     const question = produce
-      ? [h("p", { class: "muted small" }, t("review.q.produce")),
+      ? [h("p", { class: "muted small" }, t(blank ? "review.q.produce" : "review.q.produce.plain")),
          h("p", { class: "expr-meaning" }, h("span", { class: "pen" }, e.meaning_ko)),
-         h("p", { class: "sent-en", lang: "en" }, blank)]
+         blank && h("p", { class: "sent-en", lang: "en" }, blank)]
       : [h("p", { class: "muted small" }, t("review.q.recall")),
          h("p", { class: "expr-text", lang: "en" }, e.text),
-         h("p", { class: "sent-en", lang: "en" }, ...markText(s.en, e.match))];
+         ex && marked(ex)];
 
     answer.append(h("div", {},
       produce ? h("p", { class: "expr-text", lang: "en" }, e.text)
               : h("p", { class: "expr-meaning" }, h("span", { class: "pen" }, e.meaning_ko)),
-      h("p", { class: "expr-sent-ko" }, h("span", { class: "muted small" }, t("expr.sent.ko")), " ", s.ko),
-      produce && h("p", { class: "sent-en", lang: "en" }, ...markText(s.en, e.match)),
-      h("p", { class: "expr-note" }, e.note_ko),
-      card.mine && h("p", { class: "small" }, h("b", {}, t("review.mine")), " ", h("span", { lang: "en" }, card.mine)),
+      e.ipa && h("p", { class: "muted" }, e.ipa),
+      produce && ex && marked(ex),
+      ex?.ko && h("p", { class: "expr-sent-ko" }, h("span", { class: "muted small" }, t("expr.sent.ko")), " ", ex.ko),
+      card.mine && s && h("div", {}, marked({ en: s.en, match: e.match }), h("p", { class: "muted small" }, s.ko)),
+      e.note_ko && h("p", { class: "expr-note" }, e.note_ko),
       grades));
 
     box.replaceChildren(
@@ -140,9 +150,12 @@ function renderReview() {
       h("section", { class: "expr-card review-card" },
         h("span", { class: "expr-type" }, t(TYPE_KEY[e.type])),
         question,
-        h("button", { class: "play-pill", type: "button", onclick: () => playCardSentence(c, e.sentence) },
-          icon("play"), t("loop.play.one")),
-        h("p", { class: "muted small" }, t("review.from", { title: c.title_ko }))),
+        c && h("button", { class: "play-pill", type: "button", onclick: () => playCardSentence(c, e.sentence) },
+          icon("play"), t(card.mine ? "review.play.source" : "loop.play.one")),
+        // 붙여 넣은 단어: 원음이 없어 기기 안 음성으로 단어만 읽는다. 뜻 → 표현 문제에서는 답이 되므로 두지 않는다
+        !c && !produce && speech.voiceFor("en-US", true) && h("button", { class: "play-pill", type: "button",
+          onclick: () => speech.start("card", [{ text: Slide.sayEn(e.text), lang: "en-US", local: true }]) }, icon("play"), t("review.play.word")),
+        h("p", { class: "muted small" }, c ? t("review.from", { title: c.title_ko }) : t("review.from.mine"))),
       h("p", { class: "expr-ask" }, t("review.conf.ask")),
       confRow,
       answer);

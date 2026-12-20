@@ -1,0 +1,324 @@
+/* =========================================================
+   쫑긋: 이동 중 화면 (2026-12-20, 기능요구서 F-24)
+   규칙은 slide.js에 있고, 이 파일은 화면, 시간, 소리, 화면 켜 두기만 맡는다.
+   app.js의 도구(h, t, icon, withIcon, renderTopbar, speech)와 loop.js의 sortedContents를 쓴다.
+   화면 켜 두기는 필드워드 app.js의 keepScreenOn을 가져와 바꿨다.
+   ========================================================= */
+
+const commuteView = {
+  token: 0,           // 멈추거나 새로 시작할 때마다 바뀐다. 예전 시간표가 뒤늦게 화면을 바꾸지 않게
+  timer: null,
+  skipVoice: null,    // 소리를 끄면 읽기를 기다리지 않고 시간표만 따르게
+  playing: false,
+  box: null,
+  lock: null,
+  lockRefused: false,
+};
+
+// 다른 화면으로 갈 때 정리한다 (app.js의 route가 부른다). 멈춘 자리는 이미 저장돼 있다
+function cleanupCommute() {
+  haltCommute();
+  commuteView.box = null;
+}
+
+function haltCommute() {
+  commuteView.token += 1;
+  commuteView.playing = false;
+  clearTimeout(commuteView.timer);
+  commuteView.skipVoice = null;
+  if (speech.owner === "commute") speech.stop();
+  keepScreenOn(false);
+}
+
+/* ---------- 단어 찾기 ---------- */
+// 단어 id는 "<콘텐츠 id>:<표현 번호>". 글자와 뜻은 콘텐츠 데이터가 정본이다.
+// 예문은 내가 쓴 문장이 있으면 그것을 먼저 보여 준다
+// 붙여 넣은 단어(w:)는 글자가 카드에 있고, 기기 안 음성으로만 읽는다
+function itemOf(id) {
+  if (id.startsWith("w:")) {
+    const card = Review.getCards().find((k) => k.id === id);
+    return card ? { id, text: card.text, ipa: card.ipa, meaning: card.ko, example: mineOf(card), card, personal: true } : null;
+  }
+  const cut = id.lastIndexOf(":");
+  const c = contentById(id.slice(0, cut));
+  const n = Number(id.slice(cut + 1));
+  const e = c?.expressions?.[n];
+  if (!e) return null;
+  const mine = mineOf(Review.getCards().find((k) => k.id === id));
+  return { id, text: e.text, meaning: e.meaning_ko, example: mine ?? e.examples?.[0],
+    card: { id, content_id: c.id, expr: n, text: e.text } };
+}
+
+const mineOf = (card) => (card?.mine ? { en: card.mine, ko: card.mine_ko } : null);
+
+// 지금 할 수 있는 단어: 차례가 된 복습(due)과 새 단어(fresh).
+// 새 단어는 붙여 넣은 것 먼저, 그다음 아직 카드가 없는 표현 (콘텐츠 고르기 화면의 순서)
+function wordPool() {
+  const cards = Review.getCards();
+  const due = Review.due(cards).map((k) => k.id).filter((id) => !Review.isUntried(id) && itemOf(id));
+  const mine = cards.map((k) => k.id).filter((id) => Review.isUntried(id) && itemOf(id));
+  const exprs = sortedContents().flatMap((c) => (c.expressions ?? []).map((_, n) => `${c.id}:${n}`))
+    .filter((id) => !Review.get(id));
+  return { due, fresh: [...mine, ...exprs] };
+}
+// 복습이 남아 있으면 복습 먼저, 다 끝났으면 새 단어
+function pickBundle() {
+  const { due, fresh } = wordPool();
+  return Slide.choose(due, fresh);
+}
+
+// 홈의 진행 링: 오늘 떠올린 단어 수 / 오늘 할 단어 수
+//   복습이 남았으면 복습까지, 아니면 새 단어 한 묶음. 한 묶음을 마쳤으면 꽉 찬다
+function wordsToday() {
+  const { due, fresh } = wordPool();
+  const done = Review.getToday().seen.length;
+  const size = Slide.clampSize(Review.getSettings().slide_size);
+  const total = due.length ? done + due.length : Review.bundlesToday() ? done : Math.min(size, done + fresh.length);
+  return { done, total: Math.max(total, done, 1), due: due.length, fresh: Math.min(size, fresh.length) };
+}
+
+/* ---------- 화면 켜 두기 (Wake Lock API) ---------- */
+// 화면이 꺼지면 브라우저가 읽기를 멈춘다. 도는 동안에만 켜 두고, 거절되면 화면에 알린다 (AC-10, AC-11)
+async function keepScreenOn(on) {
+  if (!on) {
+    commuteView.lock?.release().catch(() => {});
+    commuteView.lock = null;
+    return;
+  }
+  if (commuteView.lock) return;
+  try {
+    const lock = await navigator.wakeLock.request("screen");
+    if (!commuteView.playing || commuteView.lock) { lock.release().catch(() => {}); return; }   // 기다리는 사이 멈췄다
+    commuteView.lock = lock;
+    lock.addEventListener("release", () => { if (commuteView.lock === lock) commuteView.lock = null; });
+  } catch {
+    commuteView.lockRefused = true;       // 지원하지 않거나(wakeLock 없음) 배터리 절약 모드로 거절
+    const note = commuteView.box?.querySelector(".slide-note");
+    if (note) note.hidden = false;
+  }
+}
+
+// 다른 앱으로 가거나 화면이 꺼지면 멈춘다. 돌아와도 저절로 소리가 나지 않고 '이어 하기'를 기다린다 (AC-12)
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden" && commuteView.playing) pauseCommute();
+});
+
+/* ---------- 시작과 멈춤 ---------- */
+// 홈의 '이동 중' 버튼. 아이폰은 버튼을 누른 순간에만 소리 잠금이 풀린다
+function openCommute() {
+  if (Review.getSettings().slide_sound) speech.unlock();
+  location.hash = "#/commute";
+}
+
+function renderCommute() {
+  renderTopbar(false);
+  commuteView.box = h("section", { class: "card slide", "aria-live": "off" });
+  app.replaceChildren(h("h2", {}, t("slide.title")), commuteView.box);
+  if (Slide.session()) drawPaused();
+  else startBundle();
+}
+
+function startBundle() {
+  const bundle = pickBundle();
+  if (!bundle) { drawEmpty(); return; }
+  Slide.start(bundle);
+  playCommute();
+}
+
+function pauseCommute() {
+  haltCommute();
+  if (commuteView.box) drawPaused();
+}
+
+function playCommute() {
+  haltCommute();
+  commuteView.playing = true;
+  keepScreenOn(true);
+  runStep(commuteView.token);
+}
+
+// 한 단어: 앞면 → 기다림 → 뒷면 → 다음 단어
+async function runStep(token) {
+  const alive = () => token === commuteView.token;
+  while (alive()) {
+    const st = Slide.step();
+    if (!st) { haltCommute(); drawResults(); return; }
+    const item = itemOf(st.id);
+    if (item) {                                   // 콘텐츠에서 빠진 표현은 건너뛴다
+      drawStep(st, item, st.front);
+      await phase(st.front, item, st.frontMs);
+      if (!alive()) return;
+      if (st.back) {
+        drawStep(st, item, "both", st.back);
+        await phase(st.back, item, st.backMs);
+        if (!alive()) return;
+      }
+    }
+    Slide.advance();
+  }
+}
+
+// 정한 시간과 읽기가 둘 다 끝나면 넘어간다. 소리를 꺼도 같은 시간표다 (AC-09)
+function phase(side, item, ms) {
+  const timer = new Promise((done) => { commuteView.timer = setTimeout(done, ms); });
+  if (!speech.supported || !Review.getSettings().slide_sound) return timer;
+  const word = { text: Slide.sayEn(item.text), lang: "en-US", local: item.personal };
+  const meaning = { text: Slide.sayKo(item.meaning), lang: "ko-KR", local: item.personal };
+  const parts = side === "word" ? [word] : side === "meaning" ? [meaning] : [word, { pause: 400 }, meaning];
+  const voice = new Promise((done) => {
+    commuteView.skipVoice = done;
+    speech.start("commute", parts, done);
+  });
+  return Promise.all([timer, voice]);
+}
+
+function toggleSound() {
+  const on = !Review.getSettings().slide_sound;
+  Review.setSettings({ slide_sound: on });
+  if (on) speech.unlock();
+  else { speech.stop(); commuteView.skipVoice?.(); }
+  return on;
+}
+
+/* ---------- 그리기 ---------- */
+function soundButton() {
+  const btn = h("button", { class: "btn", type: "button", onclick: () => { toggleSound(); draw(); } });
+  const draw = () => {
+    const on = Review.getSettings().slide_sound;
+    btn.setAttribute("aria-pressed", String(on));
+    btn.replaceChildren(...withIcon(on ? "speaker" : "mute", t(on ? "slide.sound.on" : "slide.sound.off")));
+  };
+  draw();
+  return btn;
+}
+
+// side: 지금 보이는 면(word / meaning / both), revealed: 방금 나온 면
+function drawStep(st, item, side, revealed = null) {
+  const showWord = side !== "meaning", showMeaning = side !== "word";
+  const ask = revealed ? "slide.ask.check" : side === "both" ? "slide.ask.both" : side === "word" ? "slide.ask.word" : "slide.ask.meaning";
+  commuteView.box.replaceChildren(
+    slideHead(st),
+    h("div", { class: "slide-face" },
+      h("p", { class: "slide-word", lang: "en" }, showWord ? item.text : h("span", { class: "slide-blank" }, "?")),
+      side === "both" && item.ipa && h("p", { class: "muted" }, item.ipa),
+      h("p", { class: "slide-meaning" }, showMeaning ? item.meaning : h("span", { class: "slide-blank" }, "?")),
+      // 예문은 답이 다 보일 때만 (먼저 보이면 떠올리기 전에 답을 알게 된다)
+      side === "both" && item.example && h("div", { class: "slide-example" },
+        h("p", { lang: "en" }, item.example.en), item.example.ko && h("p", { class: "muted small" }, item.example.ko))),
+    h("p", { class: "slide-ask" }, t(ask)),
+    h("div", { class: "slide-controls" },
+      h("button", { class: "btn primary", type: "button", onclick: pauseCommute }, ...withIcon("pause", t("slide.pause"))),
+      soundButton()),
+    silentNote(item),
+    wakeNote());
+}
+
+// 붙여 넣은 단어인데 기기 안 음성이 없으면 글자로만 보인다고 알린다
+const silentNote = (item) => item.personal && Review.getSettings().slide_sound
+  && !(speech.voiceFor("en-US", true) && speech.voiceFor("ko-KR", true))
+  && h("p", { class: "warn-line small" }, t("slide.nolocal"));
+
+const slideHead = (st) => h("p", { class: "muted small slide-head" },
+  h("b", {}, t(`slide.kind.${st.kind}`)),
+  h("span", {}, t("slide.where", { lap: st.lap, laps: st.laps, n: st.n, total: st.total })));
+
+const wakeNote = () => h("p", { class: "warn-line small slide-note", hidden: !commuteView.lockRefused && "hidden" }, t("slide.wake"));
+
+function drawPaused() {
+  const st = Slide.step();
+  const item = st && itemOf(st.id);
+  commuteView.box.replaceChildren(
+    slideHead(st),
+    h("div", { class: "slide-face" },
+      item && h("p", { class: st.front === "meaning" ? "slide-meaning" : "slide-word", lang: st.front === "meaning" ? "ko" : "en" },
+        st.front === "meaning" ? item.meaning : item.text)),
+    h("p", { class: "slide-ask" }, t("slide.paused")),
+    h("div", { class: "slide-controls" },
+      h("button", { class: "btn primary", type: "button", onclick: () => {
+        if (Review.getSettings().slide_sound) speech.unlock();
+        playCommute();
+      } }, ...withIcon("play", t("slide.resume"))),
+      soundButton()),
+    h("p", { class: "center small" },
+      h("button", { class: "text-btn", type: "button", onclick: () => { Slide.abandon(); startBundle(); } }, t("slide.restart"))));
+}
+
+function drawEmpty() {
+  commuteView.box.replaceChildren(
+    h("p", {}, t("slide.empty")),
+    h("a", { class: "btn primary wide", href: "#/library" }, t("home.library")));
+}
+
+// 묶음이 끝났다: 단어마다 '나왔다 / 안 나왔다' (AC-13). 누르지 않고 떠나면 홈에서 다시 보여 준다 (AC-15)
+function drawResults() {
+  if (!Slide.pending().some((p) => itemOf(p.id))) { renderBundleDone(0, false); return; }
+  commuteView.box.replaceChildren(resultList(), h("p", { class: "muted small" }, t("slide.result.later")));
+  window.scrollTo(0, 0);
+}
+
+// 결과를 안 누른 단어 목록. 이동 중 화면과 홈이 함께 쓴다. 모두 누르면 마침 화면으로
+function resultList() {
+  const rows = Slide.pending().map((p) => itemOf(p.id)).filter(Boolean);
+  let left = rows.length;
+  let bundle = false;          // 이번에 누른 것으로 한 묶음이 끝났는지
+  const row = (item) => {
+    const buttons = h("div", { class: "result-buttons" }, [true, false].map((ok) =>
+      h("button", { class: "btn small", type: "button", "aria-label": `${item.text}: ${t(ok ? "slide.yes" : "slide.no")}`,
+        onclick: () => {
+          const before = Review.bundlesToday();
+          const rec = Slide.answer(item.id, ok, item.card);
+          if (Review.bundlesToday() > before) bundle = true;
+          buttons.replaceChildren(h("span", { class: "result-saved small" }, icon(ok ? "check" : "repeat"),
+            t(ok ? "slide.yes" : "slide.no"), rec && ` · ${t("review.in", { d: Review.intervalFor(rec.box) })}`));
+          left -= 1;
+          if (left === 0) setTimeout(() => { if (buttons.isConnected) renderBundleDone(rows.length, bundle); }, 700);   // 마지막 결과를 볼 틈
+        } }, t(ok ? "slide.yes" : "slide.no"))));
+    return h("li", {}, h("div", { class: "result-word" }, h("b", { lang: "en" }, item.text), h("span", { class: "muted small" }, item.meaning)), buttons);
+  };
+  return h("div", {}, h("h3", {}, t("slide.result.ask")), h("ul", { class: "result-list" }, rows.map(row)));
+}
+
+// 마침 화면: 한 묶음을 마치면 토끼가 간식을 먹고(AC-34), 하루 목표를 처음 이루면 축하한다
+function renderBundleDone(n, bundle) {
+  renderTopbar(false);
+  const met = Review.goalMet(Review.getCards());
+  const firstGoal = met && Review.getSettings().celebrated_on !== Review.today();
+  if (firstGoal) Review.setSettings({ celebrated_on: Review.today() });
+  rabbitNext = bundle;
+  const occ = todayOccasion();
+  const { art, note } = rabbitMoment(occ);
+  // 같은 주소에 머문 채로도 다시 그려야 하므로 주소가 같으면 route를 바로 부른다
+  const go = (hash) => () => { if ((location.hash || "#/") === hash) route(); else location.hash = hash; };
+  app.replaceChildren(
+    h("section", { class: "card welcome" }, art,
+      h("h2", {}, t(met ? "done.goal" : "slide.done.title")),
+      note,
+      n > 0 && h("p", {}, t("slide.done", { n })),
+      h("p", { class: "muted small" }, t("slide.done.desc"))),
+    h("button", { class: "btn primary wide", type: "button", onclick: () => {
+      if (Review.getSettings().slide_sound) speech.unlock();
+      go("#/commute")();
+    } }, ...withIcon("arrow", t("slide.more"))),
+    h("button", { class: "btn wide", type: "button", onclick: go("#/") }, t("back")));
+  window.scrollTo(0, 0);
+  if (firstGoal && !occ?.solemn) requestAnimationFrame(() => confetti(art, occ?.confetti));
+}
+
+// 홈 맨 위: 지난 묶음에서 누르지 않은 결과
+function pendingSection() {
+  if (!Slide.pending().some((p) => itemOf(p.id))) return null;
+  return h("section", { class: "card" }, h("p", { class: "muted small" }, t("slide.result.left")), resultList());
+}
+
+/* ---------- 정보 화면의 설정 ---------- */
+function slideSettings() {
+  const size = h("select", { class: "rate-select", id: "slide-size",
+    onchange: (ev) => Review.setSettings({ slide_size: Slide.clampSize(ev.currentTarget.value) }) });
+  for (let n = Slide.MIN_SIZE; n <= Slide.MAX_SIZE; n++) {
+    size.append(h("option", { value: n, selected: n === Slide.clampSize(Review.getSettings().slide_size) && "selected" }, t("slide.size.n", { n })));
+  }
+  return h("section", { class: "card" },
+    h("h3", {}, t("slide.title")),
+    h("p", { class: "rate-row" }, h("label", { for: "slide-size" }, t("slide.size")), size),
+    h("p", { class: "muted small" }, t("slide.size.desc")));
+}

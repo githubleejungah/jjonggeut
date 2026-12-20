@@ -1,0 +1,139 @@
+/* =========================================================
+   쫑긋: 이동 중 슬라이드 규칙 (화면 없음, 2026-12-20)
+   단어 5~10개를 한 묶음으로, 여러 바퀴를 저절로 넘긴다. 화면은 commute.js가 그린다.
+   설계: docs/flows.md, 요구: docs/requirements.md AC-01~15, 28, 29
+
+   바퀴
+     1~2  단어·발음·뜻을 함께 (새 단어 묶음만)
+     3~4  단어 → 3초 → 뜻
+     5~7  뜻 → 4초 → 단어
+   저장
+     jg:v1:slide = { session: { kind, ids, orders, lap, pos, started_at } | null,
+                     pending: [{ id, kind, at, b }], seq }   ← 묶음은 끝났지만 결과를 안 누른 단어 (b: 묶음 번호)
+   지킬 것: 결과를 누르기 전에는 복습 기록을 하나도 바꾸지 않는다 (AC-14).
+   브라우저에서는 전역 Slide로, Node.js 시험에서는 require()로 쓴다.
+   ========================================================= */
+
+const Slide = ((Review) => {
+  const KEY = "slide";
+  const MIN_SIZE = 5, MAX_SIZE = 10;
+
+  // 바퀴별 앞면과 시간(밀리초). 시간은 앞면이 화면에 나온 때부터 잰다.
+  const BOTH = { front: "both", back: null, frontMs: 5000, backMs: 0 };
+  const TO_MEANING = { front: "word", back: "meaning", frontMs: 3000, backMs: 3000 };
+  const TO_WORD = { front: "meaning", back: "word", frontMs: 4000, backMs: 3000 };
+  const RECALL = [TO_MEANING, TO_MEANING, TO_WORD, TO_WORD, TO_WORD];
+  const LAPS = { new: [BOTH, BOTH, ...RECALL], review: RECALL };
+
+  const read = () => ({ session: null, pending: [], ...Review.load(KEY, {}) });
+  const write = (patch) => Review.save(KEY, { ...read(), ...patch });
+
+  function shuffle(list, rnd) {
+    const a = [...list];
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  // 바퀴마다 순서를 섞는다. 앞 바퀴의 마지막 단어가 바로 또 나오지 않게 한다 (간격: Nakata & Webb 2016)
+  function makeOrders(n, laps, rnd = Math.random) {
+    const orders = [];
+    for (let k = 0; k < laps; k++) {
+      const order = shuffle([...Array(n).keys()], rnd);
+      if (n > 1 && order[0] === orders[k - 1]?.at(-1)) order.push(order.shift());
+      orders.push(order);
+    }
+    return orders;
+  }
+
+  const clampSize = (n) => Math.min(Math.max(Math.round(Number(n)) || 8, MIN_SIZE), MAX_SIZE);
+
+  // 어떤 묶음을 낼까: 차례가 된 복습 먼저, 없으면 새 단어. 남은 것이 적으면 있는 만큼만 (AC-28)
+  // 아직 결과를 안 누른 단어는 다시 내지 않는다
+  function choose(dueIds, newIds, size = Review.getSettings().slide_size) {
+    const waiting = new Set(pending().map((p) => p.id));
+    const take = (ids) => ids.filter((id) => !waiting.has(id)).slice(0, clampSize(size));
+    const due = take(dueIds);
+    if (due.length) return { kind: "review", ids: due };
+    const fresh = take(newIds);
+    return fresh.length ? { kind: "new", ids: fresh } : null;
+  }
+
+  function start({ kind, ids }, rnd = Math.random) {
+    const session = { kind, ids, orders: makeOrders(ids.length, LAPS[kind].length, rnd), lap: 0, pos: 0, started_at: Review.today() };
+    write({ session });
+    return session;
+  }
+
+  const session = () => read().session;
+  function abandon() { write({ session: null }); }        // '새로 시작': 기록은 남기지 않는다
+
+  // 지금 보여 줄 것
+  function step(s = session()) {
+    if (!s) return null;
+    return { ...LAPS[s.kind][s.lap], id: s.ids[s.orders[s.lap][s.pos]], kind: s.kind,
+      lap: s.lap + 1, laps: s.orders.length, n: s.pos + 1, total: s.ids.length };
+  }
+
+  // 다음 단어로. 마지막 바퀴가 끝나면 단어 모두를 '남은 결과'로 옮기고 null을 준다
+  function advance() {
+    const s = session();
+    if (!s) return null;
+    s.pos += 1;
+    if (s.pos >= s.ids.length) { s.pos = 0; s.lap += 1; }
+    if (s.lap < s.orders.length) { write({ session: s }); return s; }
+    const left = read().pending.filter((p) => !s.ids.includes(p.id));
+    const b = (read().seq ?? 0) + 1;
+    write({ session: null, seq: b, pending: [...left, ...s.ids.map((id) => ({ id, kind: s.kind, at: s.started_at, b }))] });
+    return null;
+  }
+
+  // 결과를 안 누른 단어. 그사이 다른 화면에서 기록이 생긴 단어는 뺀다 (같은 단어를 두 번 기록하지 않게)
+  function pending() {
+    return read().pending.filter((p) => {
+      const rec = Review.get(p.id);
+      return p.kind === "new" ? !rec || rec.history.length === 0 : rec && rec.last_at < p.at;
+    });
+  }
+
+  // '나왔다 / 안 나왔다'를 눌렀다. 여기서만 복습 기록을 쓴다.
+  //   새 단어: 어느 쪽이든 1일 뒤. 방금 여러 번 봐서 쉽게 떠오른 것으로 간격을 늘리지 않는다
+  //   복습: 나왔으면 다음 간격, 안 나왔으면 review.js의 틀림 규칙
+  // card: 새 단어가 아직 카드가 아닐 때 담을 카드 { id, content_id, expr, text }
+  function answer(id, ok, card) {
+    const p = pending().find((x) => x.id === id);
+    if (!p) return null;
+    if (p.kind === "new" && !Review.hasCard(id)) Review.addCard(card, ok ? "close" : "missed");
+    else Review.record(id, { confidence: ok && p.kind === "review" ? "sure" : "unsure", correct: ok, quiz: "slide" });
+    write({ pending: read().pending.filter((x) => x.id !== id) });
+    if (!pending().some((x) => x.b === p.b)) Review.markBundle();     // 이 묶음의 마지막 결과를 눌렀다
+    return Review.get(id);
+  }
+
+  // 단어를 지웠을 때: 남은 결과에서 빼고, 멈춘 묶음에 들어 있으면 그 묶음은 버린다
+  function forget(id) {
+    const { session: s, pending: p } = read();
+    write({ session: s?.ids.includes(id) ? null : s, pending: p.filter((x) => x.id !== id) });
+  }
+
+  /* ---------- 읽을 글자 다듬기 ---------- */
+  // 표현에는 자리 표시(~)와 설명이 섞여 있다: "be good at + ~ing" → "be good at doing"
+  function sayEn(text) {
+    return text
+      .replace(/\([^)]*[가-힣][^)]*\)/g, " ").replace(/[가-힣]+/g, " ")
+      .replace(/\+?\s*~ing/g, " doing").replace(/[~+]/g, " ")
+      .replace(/\s+([?.!,])/g, "$1").replace(/\s{2,}/g, " ").replace(/^[\s.,]+/, "").trim();
+  }
+  // 뜻은 괄호 속 풀이를 빼고 읽는다. 괄호뿐이면 그대로 읽는다
+  function sayKo(text) {
+    const tidy = (s) => s.replace(/~/g, " ").replace(/\s{2,}/g, " ").trim();
+    return tidy(text.replace(/\([^)]*\)/g, " ")) || tidy(text);
+  }
+
+  return { LAPS, MIN_SIZE, MAX_SIZE, makeOrders, clampSize, choose, start, session, abandon, step, advance,
+    pending, answer, forget, sayEn, sayKo };
+})(typeof module !== "undefined" ? require("./review.js") : Review);
+
+if (typeof module !== "undefined") module.exports = Slide;

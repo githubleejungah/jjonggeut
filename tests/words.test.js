@@ -1,0 +1,132 @@
+// 내 단어 넣기 시험. 이름 앞의 AC 번호는 docs/requirements.md의 수용 기준이다.
+// 실행: node --test tests/words.test.js
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const Review = require("../site/js/review.js");
+const Slide = require("../site/js/slide.js");
+const Words = require("../site/js/words.js");
+
+function setDate(date) {
+  const [y, m, d] = date.split("-").map(Number);
+  Review.useClock(() => new Date(y, m - 1, d, 9, 0));
+}
+function fresh(date = "2026-12-20") {
+  const mem = new Map();
+  Review.useStore({ get: (k) => mem.get(k) ?? null, set: (k, v) => mem.set(k, v), remove: (k) => mem.delete(k), keys: () => [...mem.keys()] });
+  setDate(date);
+  return mem;
+}
+const LINE = "delayed | /dɪˈleɪd/ | 늦어진 | My train was delayed this morning. | 오늘 아침 기차가 늦어졌어요.";
+const EXPRS = [{ id: "c:0", content_id: "c", expr: 0, text: "give out" }];
+const paste = (text) => Words.save(Words.sort(Words.parse(text), EXPRS));
+
+test("AC-16: 한 줄을 다섯 칸으로 나눈다", () => {
+  assert.deepEqual(Words.parse(LINE), [{ line: 1, word: "delayed", ipa: "/dɪˈleɪd/", ko: "늦어진",
+    en: "My train was delayed this morning.", en_ko: "오늘 아침 기차가 늦어졌어요.", missing: [] }]);
+});
+
+test("클로드가 표, 번호, 굵은 글씨로 답해도 읽는다", () => {
+  const rows = Words.parse(["```", "| 단어 | 발음 기호 | 뜻 | 예문 | 예문 뜻 |", "|---|:---:|---|---|---|",
+    "| **commute** | /kəˈmjuːt/ | 통근하다 | I commute by subway. | 지하철로 통근해요. |", "```", "",
+    "1. run late | | 늦다", "- pick up\t\t사 오다"].join("\r\n"));
+  assert.deepEqual(rows.map((r) => [r.word, r.ko, r.en_ko]),
+    [["commute", "통근하다", "지하철로 통근해요."], ["run late", "늦다", ""], ["pick up", "사 오다", ""]]);
+});
+
+test("AC-18: 단어나 뜻이 없는 줄은 담지 않고 빠진 칸을 알려 준다", () => {
+  fresh();
+  const rows = Words.sort(Words.parse("delayed | /x/ | | a | b\n123 | /x/ | 늦어진\n오늘의 단어장이에요"), EXPRS);
+  assert.deepEqual(rows.map((r) => [r.state, r.missing]), [["bad", ["meaning"]], ["bad", ["word"]], ["bad", ["word", "meaning"]]]);
+  assert.deepEqual(Words.save(rows), { added: 0, filled: 0 });
+  assert.equal(Review.getCards().length, 0);
+});
+
+test("AC-17: 첫 복습은 1일 뒤. 담기만 해서는 오늘 공부한 것으로 세지 않는다", () => {
+  const mem = fresh();
+  assert.deepEqual(paste(LINE), { added: 1, filled: 0 });
+  assert.equal(Review.get("w:delayed").next_review_at, "2026-12-21");
+  assert.equal(Review.isUntried("w:delayed"), true);
+  assert.equal(mem.has("jg:v1:today"), false);
+  assert.equal(mem.has("jg:v1:log"), false);
+});
+
+test("12개를 담아도 그날 복습이 그대로 나온다", () => {
+  fresh();
+  Review.addCard({ ...EXPRS[0] }, "knew");
+  setDate("2026-12-21");
+  paste(Array.from({ length: 12 }, (_, i) => `word${String.fromCharCode(97 + i)} | | 뜻`).join("\n"));
+  assert.deepEqual(Review.plan(Review.getCards()).queue, ["c:0"]);
+});
+
+test("AC-19: 이미 담은 단어는 새 카드 0장 (대소문자·빈칸 차이, 같은 글 안에서도)", () => {
+  fresh();
+  paste(LINE);
+  assert.deepEqual(paste(" Delayed  | | 늦은 | Other. | 다른 문장"), { added: 0, filled: 0 });
+  assert.deepEqual(paste("on time | | 제시간에\nOn  Time | | 제때"), { added: 1, filled: 0 });
+  assert.equal(Review.getCards().length, 2);
+  assert.equal(Review.getCards()[0].mine, "My train was delayed this morning.");
+});
+
+test("이미 모은 표현이면 빈 예문만 채우고, 복습 기록은 그대로", () => {
+  fresh();
+  Review.addCard({ ...EXPRS[0] }, "knew");
+  const before = Review.get("c:0");
+  assert.deepEqual(paste("give out | | 나눠 주다 | I gave out flyers. | 전단을 나눠 줬어요."), { added: 0, filled: 1 });
+  assert.equal(Review.getCards()[0].mine_ko, "전단을 나눠 줬어요.");
+  assert.deepEqual(Review.get("c:0"), before);
+});
+
+test("콘텐츠에 있는 표현과 같으면 그 표현으로 담는다", () => {
+  fresh();
+  paste("Give out | | 나눠 주다 | I gave out flyers. | 전단을 나눠 줬어요.");
+  const [card] = Review.getCards();
+  assert.equal(card.id, "c:0");
+  assert.equal(card.mine, "I gave out flyers.");
+});
+
+test("붙여 넣은 단어도 결과를 누르기 전에는 그대로, 누르면 1일 뒤", () => {
+  fresh();
+  paste(`${LINE}\non time | | 제시간에`);
+  setDate("2026-12-21");
+  Slide.start({ kind: "new", ids: ["w:delayed", "w:on time"] });
+  while (Slide.advance());
+  assert.equal(Slide.pending().length, 2);
+  assert.equal(Slide.answer("w:delayed", true).next_review_at, "2026-12-22");
+  assert.equal(Slide.answer("w:on time", false).next_review_at, "2026-12-22");
+  assert.equal(Slide.pending().length, 0);
+  assert.equal(Review.isUntried("w:delayed"), false);
+  assert.equal(Review.getCards().length, 2);
+  assert.deepEqual(Review.getLog()["2026-12-21"].new, ["w:delayed", "w:on time"]);
+});
+
+test("AC-21: 백업에 단어와 예문이 모두 들어가고, 가져오면 돌아온다", () => {
+  fresh();
+  paste(LINE);
+  const backup = JSON.parse(JSON.stringify(Review.exportAll()));
+  const cards = Review.getCards();
+  fresh();
+  Review.importAll(backup);
+  assert.deepEqual(Review.getCards(), cards);
+  assert.equal(Review.isUntried("w:delayed"), true);
+});
+
+test("지우기: 카드, 복습 기록, 슬라이드, 일지 어디에도 남지 않는다", () => {
+  const mem = fresh();
+  paste(`${LINE}\non time | | 제시간에`);
+  Slide.start({ kind: "new", ids: ["w:delayed"] }); while (Slide.advance());
+  Slide.answer("w:delayed", true);
+  Slide.start({ kind: "new", ids: ["w:delayed", "w:on time"] });
+  Slide.forget("w:delayed"); Review.removeCard("w:delayed");
+  assert.equal(JSON.stringify([...mem]).includes("delayed"), false);
+  assert.deepEqual(Review.studyDays(), ["2026-12-20"]);    // 글자는 지워도 공부한 날은 남는다
+  assert.equal(Slide.session(), null);
+  assert.deepEqual(Review.getCards().map((c) => c.id), ["w:on time"]);
+});
+
+test("예문 속 단어 찾기: 끝이 바뀐 꼴까지, 못 찾으면 null", () => {
+  assert.equal(Words.findIn("My train was delayed.", "delay"), "delayed");
+  assert.equal(Words.findIn("I'm Running late again.", "run late"), "Running late");
+  assert.equal(Words.findIn("She picks up lunch.", "pick up"), "picks up");
+  assert.equal(Words.findIn("I gave out flyers.", "give out"), null);
+  assert.equal(Words.findIn("Let's share (it).", "share (it)"), "share (it)");   // 괄호가 있어도 오류가 나지 않는다
+});

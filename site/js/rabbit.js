@@ -14,41 +14,52 @@ const Rabbit = (() => {
   const MAX_CHUB = 3;
 
   /* ---------- 몸 ---------- */
-  // chub 0~3: 몸 가로 반지름 48→66, 볼살이 바깥으로, 발이 벌어진다. 세로는 거의 그대로
+  // 구조 (2026-11-12 사용자 의견으로 다시 그림): 둥근 머리 + 머리의 1.5배인 몸통.
+  //   귀는 정면이 아니라 바깥으로 살짝 틀어(분홍 속살이 바깥쪽으로 치우쳐 가늘게 보인다),
+  //   머리 아래 양옆에 말랑한 볼살 한 덩이, 미간을 넓게 둔 콩 같은 눈, 짧고 뭉툭한 앞발.
+  // chub 0~3: 몸통 가로 반지름 50→68 (옆살), 볼살·발이 조금씩 벌어진다. 머리 크기와 키는 그대로
+  const HEAD_Y = -20, HX = 33, HY = 28, BODY_Y = 15;
   function geom(chub) {
     const c = Math.max(0, Math.min(MAX_CHUB, chub | 0));
-    return { c, rx: 48 + 6 * c, ry: 38 + 0.5 * c, cheekX: 34 + 6 * c, cheekR: 16 + c, footX: 18 + 4 * c, blushX: 23 + 3 * c };
+    const bx = 50 + 6 * c;
+    return { c, hx: HX, hy: HY, bx, by: 33 + 0.5 * c, cheekX: 25 + 0.6 * c, cheekR: 10 + 0.5 * c,
+      footX: 22 + 3 * c, pawX: 13 + c, side: bx };
   }
 
   function body(g) {
-    const { rx, ry, cheekX, cheekR, footX } = g;
+    const { hx, hy, bx, by, cheekX, cheekR, footX, pawX } = g;
+    const ear = (sx, rot) => `<ellipse cx="${sx * 15}" cy="-60" rx="8" ry="13" transform="rotate(${rot} ${sx * 15} -60)"/>`;
+    const earIn = (sx, rot) => `<ellipse cx="${sx * 17.3}" cy="-59" rx="3" ry="8.5" transform="rotate(${rot} ${sx * 15} -60)" fill="${EAR}"/>`;
     return `<g stroke="${LINE}" stroke-width="${SW}" stroke-linejoin="round" fill="${FUR}">
-      <ellipse cx="-16" cy="-46" rx="9" ry="16" transform="rotate(-12 -16 -46)"/>
-      <ellipse cx="16" cy="-46" rx="9" ry="16" transform="rotate(12 16 -46)"/>
-      <ellipse cx="${-footX}" cy="37" rx="10" ry="5"/><ellipse cx="${footX}" cy="37" rx="10" ry="5"/>
-      <ellipse cx="0" cy="0" rx="${rx}" ry="${ry}"/>
-      <circle cx="${-cheekX}" cy="7" r="${cheekR}"/><circle cx="${cheekX}" cy="7" r="${cheekR}"/></g>
-    <ellipse cx="-16" cy="-44" rx="4" ry="9" transform="rotate(-12 -16 -44)" fill="${EAR}"/>
-    <ellipse cx="16" cy="-44" rx="4" ry="9" transform="rotate(12 16 -44)" fill="${EAR}"/>
-    <g fill="${FUR}"><ellipse cx="0" cy="0" rx="${rx - SW / 2}" ry="${ry - SW / 2}"/>
-      <circle cx="${-cheekX}" cy="7" r="${cheekR - SW / 2}"/><circle cx="${cheekX}" cy="7" r="${cheekR - SW / 2}"/></g>`;
+      ${ear(-1, -18)}${ear(1, 22)}
+      <ellipse cx="${-footX}" cy="45" rx="10" ry="4.6"/><ellipse cx="${footX}" cy="45" rx="10" ry="4.6"/>
+      <ellipse cx="0" cy="${BODY_Y}" rx="${bx}" ry="${by}"/></g>
+    ${earIn(-1, -18)}${earIn(1, 22)}
+    <g stroke="${LINE}" stroke-width="${SW}" fill="${FUR}">
+      <ellipse cx="0" cy="${HEAD_Y}" rx="${hx}" ry="${hy}"/>
+      <circle cx="${-cheekX}" cy="-6" r="${cheekR}"/><circle cx="${cheekX}" cy="-6" r="${cheekR}"/></g>
+    <g fill="${FUR}"><ellipse cx="0" cy="${HEAD_Y}" rx="${hx - SW / 2}" ry="${hy - SW / 2}"/>
+      <circle cx="${-cheekX}" cy="-6" r="${cheekR - SW / 2}"/><circle cx="${cheekX}" cy="-6" r="${cheekR - SW / 2}"/></g>
+    <g stroke="${LINE}" stroke-width="${SW}" fill="${FUR}">
+      <ellipse cx="${-pawX}" cy="12" rx="6.5" ry="7.5" transform="rotate(12 ${-pawX} 12)"/>
+      <ellipse cx="${pawX}" cy="12" rx="6.5" ry="7.5" transform="rotate(-12 ${pawX} 12)"/></g>`;
   }
 
   function face(g, kind) {
     const blush = kind === "calm" ? "" :
-      `<ellipse cx="${-g.blushX}" cy="6" rx="6" ry="3.4" fill="${BLUSH}"/><ellipse cx="${g.blushX}" cy="6" rx="6" ry="3.4" fill="${BLUSH}"/>`;
+      `<ellipse cx="-22" cy="-11" rx="5.5" ry="3" fill="${BLUSH}"/><ellipse cx="22" cy="-11" rx="5.5" ry="3" fill="${BLUSH}"/>`;
     const eyes = kind === "sick"
-      ? `<path d="M-18 -9 L-11 -6 M-18 -5 L-11 -6 M18 -9 L11 -6 M18 -5 L11 -6" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round"/>`
+      ? `<path d="M-19 -24 L-12 -21 M-19 -18 L-12 -21 M19 -24 L12 -21 M19 -18 L12 -21" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round"/>`
       : kind === "calm"
-      ? `<path d="M-18 -7 Q-14 -4 -10 -7 M10 -7 Q14 -4 18 -7" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round"/>`
-      : `<ellipse cx="-14" cy="-7" rx="3.6" ry="5" fill="${INK}"/><ellipse cx="14" cy="-7" rx="3.6" ry="5" fill="${INK}"/>`;
+      ? `<path d="M-19 -21 Q-15 -18 -11 -21 M11 -21 Q15 -18 19 -21" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round"/>`
+      : `<ellipse cx="-15" cy="-22" rx="3.2" ry="4.3" fill="${INK}"/><ellipse cx="15" cy="-22" rx="3.2" ry="4.3" fill="${INK}"/>`;
     const mouth = kind === "sick"
-      ? `<path d="M-4 6 Q-2 4 0 6 Q2 8 4 6" fill="none" stroke="${INK}" stroke-width="1.2" stroke-linecap="round"/>`
+      ? `<path d="M-4 6 Q-2 4 0 6 Q2 8 4 6" fill="none" stroke="${INK}" stroke-width="1.6" stroke-linecap="round"/>`
       : kind === "chew"
-      ? `<path d="M0 1.5 L0 3.5" stroke="${INK}" stroke-width="1.2" stroke-linecap="round"/><ellipse cx="0" cy="6" rx="2.6" ry="2" fill="${INK}"/>`
+      ? `<path d="M0 2.4 L0 3.8" stroke="${INK}" stroke-width="1.6" stroke-linecap="round"/><ellipse cx="0" cy="6" rx="2.6" ry="2" fill="${INK}"/>`
       : `<path d="M0 2.6 L0 4.4 M-4.4 5.8 Q-2.2 8.6 0 4.4 Q2.2 8.6 4.4 5.8" fill="none" stroke="${INK}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`;
     const nose = `<path d="M-3 0 Q0 -1.4 3 0 Q1.4 2.4 0 2.6 Q-1.4 2.4 -3 0 Z" fill="${NOSE}" stroke="${LINE}" stroke-width="0.8" stroke-linejoin="round"/>`;
-    return `${eyes}${blush}${nose}${mouth}`;
+    return `${eyes}${blush}<g transform="translate(0 -15)">${nose}${mouth}</g>`;
   }
 
   /* ---------- 간식 · 운동 ---------- */
@@ -61,11 +72,11 @@ const Rabbit = (() => {
       <path d="M0 13 C-9 6 -8 -2 0 -1 C8 -2 9 6 0 13 Z" fill="#E2675F" stroke="#C9534C" stroke-width="0.8"/>
       <path d="M-4 -1 L0 -4 L4 -1 L0 0 Z" fill="#7FB77E"/>
       <g fill="#F7E3A3"><circle cx="-3" cy="3" r="0.7"/><circle cx="2" cy="2.5" r="0.7"/><circle cx="0" cy="7" r="0.7"/><circle cx="3.5" cy="6" r="0.7"/></g></g>`;
-  const snack = (g, n) => (n % 2 ? strawberry(7, 8) : carrot(8, 5));
+  const snack = (g, n) => (n % 2 ? strawberry(7, -8) : carrot(8, -11));
   const workout = (g) => `
-    <path d="M${-g.rx * 0.78} -22 Q0 -40 ${g.rx * 0.78} -22" fill="none" stroke="#6AA8A0" stroke-width="6" stroke-linecap="round"/>
-    <path d="M${g.rx * 0.74} -24 l7 -6 m-7 6 l8 1" stroke="#6AA8A0" stroke-width="3" stroke-linecap="round"/>
-    <path d="M${-g.rx * 0.62} -30 q-3 5 0 7 q3 -2 0 -7 Z" fill="#BFE0F2" stroke="#9CC0E6" stroke-width="0.6"/>`;
+    <path d="M${-g.hx * 0.86} -34 Q0 -52 ${g.hx * 0.86} -34" fill="none" stroke="#6AA8A0" stroke-width="6" stroke-linecap="round"/>
+    <path d="M${g.hx * 0.82} -36 l7 -6 m-7 6 l8 1" stroke="#6AA8A0" stroke-width="3" stroke-linecap="round"/>
+    <path d="M${-g.hx - 4} -34 q-3 5 0 7 q3 -2 0 -7 Z" fill="#BFE0F2" stroke="#9CC0E6" stroke-width="0.6"/>`;
 
   /* ---------- 소품 ---------- */
   // back: 몸 뒤에 그리는 것, front: 몸 앞(얼굴 위)에 그리는 것
@@ -97,53 +108,53 @@ const Rabbit = (() => {
       <g transform="translate(${cx} ${cy}) rotate(33.69)"><circle r="${r}" fill="#0047A0"/><path d="${red}" fill="#CD2E3A"/></g>
       <g fill="#222">${bars([1, 1, 1], 213.69)}${bars([0, 0, 0], 33.69)}${bars([0, 1, 0], 326.31)}${bars([1, 0, 1], 146.31)}</g></g>`;
   }
-  const flagHeld = (g) => `${stick(g.cheekX + 4, 34, -34)}${taegeukgi(g.cheekX + 4, -34, 1.5)}`;
+  const flagHeld = (g) => `${stick(g.side - 2, 44, -34)}${taegeukgi(g.side - 2, -34, 1.4)}`;
 
   const WEAR = {
-    spring: { front: () => flower(22, -36, 1.1, "#F6C1CC", "#F2D16B") + flower(30, -30, 0.7, "#FBE0E6", "#F2D16B") },
-    summer: { front: () => `<ellipse cx="0" cy="-33" rx="36" ry="7" fill="#E8CF97" stroke="#CDB27A" stroke-width="0.8"/>
-      <path d="M-20 -34 Q-19 -55 0 -55 Q19 -55 20 -34 Z" fill="#EFD9A6" stroke="#CDB27A" stroke-width="0.8"/>
-      <rect x="-20" y="-39" width="40" height="4.5" fill="#9CC0E6"/>` },
-    autumn: { front: (g) => `<path d="M${-g.rx * 0.72} 21 Q0 35 ${g.rx * 0.72} 21" fill="none" stroke="#C9774F" stroke-width="8" stroke-linecap="round"/>
-      <path d="M${g.rx * 0.42} 27 l4 15" stroke="#C9774F" stroke-width="7" stroke-linecap="round"/>
-      <path d="M${g.rx * 0.42 + 1} 40 l4 2" stroke="#F0D9B5" stroke-width="2"/>` },
-    winter: { front: () => `<path d="M-18 -45 Q0 -76 18 -45" fill="none" stroke="#8FA7BF" stroke-width="3"/>
-      <circle cx="-18" cy="-44" r="9.5" fill="#E9EEF3" stroke="#C9D3DD"/><circle cx="18" cy="-44" r="9.5" fill="#E9EEF3" stroke="#C9D3DD"/>
-      <circle cx="-18" cy="-44" r="5" fill="#F5F7FA"/><circle cx="18" cy="-44" r="5" fill="#F5F7FA"/>` },
+    spring: { front: () => flower(21, -45, 1.1, "#F6C1CC", "#F2D16B") + flower(29, -39, 0.7, "#FBE0E6", "#F2D16B") },
+    summer: { front: () => `<ellipse cx="0" cy="-44" rx="35" ry="7" fill="#E8CF97" stroke="#CDB27A" stroke-width="0.8"/>
+      <path d="M-19 -45 Q-18 -65 0 -65 Q18 -65 19 -45 Z" fill="#EFD9A6" stroke="#CDB27A" stroke-width="0.8"/>
+      <rect x="-19" y="-50" width="38" height="4.5" fill="#9CC0E6"/>` },
+    autumn: { front: () => `<path d="M-27 3 Q0 17 27 3" fill="none" stroke="#C9774F" stroke-width="8" stroke-linecap="round"/>
+      <path d="M15 10 l5 15" stroke="#C9774F" stroke-width="7" stroke-linecap="round"/>
+      <path d="M17 23 l5 2" stroke="#F0D9B5" stroke-width="2"/>` },
+    winter: { front: () => `<path d="M-17 -54 Q0 -86 17 -54" fill="none" stroke="#8FA7BF" stroke-width="3"/>
+      <circle cx="-17" cy="-53" r="9.5" fill="#E9EEF3" stroke="#C9D3DD"/><circle cx="17" cy="-53" r="9.5" fill="#E9EEF3" stroke="#C9D3DD"/>
+      <circle cx="-17" cy="-53" r="5" fill="#F5F7FA"/><circle cx="17" cy="-53" r="5" fill="#F5F7FA"/>` },
     newyear: { back: () => {   // 해돋이
       let rays = "";
-      for (let i = -3; i <= 3; i++) rays += `<path d="M0 -40 L${Math.sin(i * 0.38) * 64} ${-40 - Math.cos(i * 0.38) * 34}" stroke="#F6D7A8" stroke-width="3" stroke-linecap="round"/>`;
-      return `${rays}<circle cx="0" cy="-40" r="26" fill="#F8DDB0"/>`;
+      for (let i = -3; i <= 3; i++) rays += `<path d="M0 -46 L${Math.sin(i * 0.38) * 66} ${-46 - Math.cos(i * 0.38) * 32}" stroke="#F6D7A8" stroke-width="3" stroke-linecap="round"/>`;
+      return `${rays}<circle cx="0" cy="-46" r="26" fill="#F8DDB0"/>`;
     } },
     seollal: { front: (g) => {   // 색동 목도리 + 복주머니
       const cols = ["#C65B5B", "#E7B65C", "#7FB77E", "#6E8FC9", "#B98BC0"];
       let stripes = "";
       cols.forEach((col, i) => {
-        const x0 = -g.rx * 0.7 + (i * g.rx * 1.4) / cols.length, x1 = -g.rx * 0.7 + ((i + 1) * g.rx * 1.4) / cols.length;
-        const y = (x) => 21 + 14 * (1 - (x / (g.rx * 0.72)) ** 2) * 0.9;
+        const x0 = -27 + (i * 54) / cols.length, x1 = -27 + ((i + 1) * 54) / cols.length;
+        const y = (x) => 3 + 13 * (1 - (x / 28) ** 2);
         stripes += `<path d="M${x0} ${y(x0)} L${x1} ${y(x1)}" stroke="${col}" stroke-width="7"/>`;
       });
-      const px = g.cheekX + 4;
-      return `${stripes}<g transform="translate(${px} 24) scale(1.4)">
+      const px = g.side - 8;
+      return `${stripes}<g transform="translate(${px} 26) scale(1.3)">
         <path d="M-7 0 Q-10 12 0 12 Q10 12 7 0 Q0 -3 -7 0 Z" fill="#C65B5B" stroke="#A84848" stroke-width="0.8"/>
         <path d="M-5 0 Q0 -6 5 0" fill="none" stroke="#D9B45A" stroke-width="1.6"/><circle cx="0" cy="6" r="2" fill="#D9B45A"/></g>`;
     } },
     flag: { front: flagHeld },
     gaecheon: { back: () => `<g fill="#E3EDF7"><circle cx="-40" cy="-42" r="9"/><circle cx="-31" cy="-46" r="11"/><circle cx="-22" cy="-41" r="8"/>
       <circle cx="44" cy="-50" r="7"/><circle cx="52" cy="-53" r="9"/><circle cx="60" cy="-49" r="6"/></g>`, front: flagHeld },
-    labor: { front: (g) => `<g transform="translate(${g.cheekX + 4} 16) scale(1.5)">
+    labor: { front: (g) => `<g transform="translate(${g.side - 6} 22) scale(1.4)">
       <path d="M-1 -12 q2 -3 0 -6 M4 -12 q2 -3 0 -6" fill="none" stroke="#CDBFAF" stroke-width="1.2" stroke-linecap="round"/>
       <rect x="-5" y="-8" width="13" height="15" rx="2.5" fill="#FFF" stroke="#CDBFAF"/>
       <path d="M8 -4 q5 0 5 4 q0 4 -5 4" fill="none" stroke="#CDBFAF" stroke-width="1.6"/>
       <rect x="-3.5" y="-6.5" width="10" height="2.5" rx="1" fill="#A57C5B"/></g>` },
     children: { front: (g) => {   // 바람개비
-      const x = g.cheekX + 12, y = -22;
+      const x = g.side + 6, y = -24;
       const blades = ["#F4A7B6", "#8DB6E2", "#EFC75A", "#8DBE9F"].map((col, i) =>
         `<path d="M0 0 L0 -17 Q11 -14 0 0 Z" fill="${col}" stroke="#FFF" stroke-width="0.5" transform="rotate(${i * 90 + 20})"/>`).join("");
       return `${stick(x, 34, y)}<g transform="translate(${x} ${y})">${blades}<circle r="2.4" fill="#D9B45A"/></g>`;
     } },
     buddha: { front: (g) => {   // 연등 (연꽃 모양 등)
-      const x = g.cheekX + 10, y = -6;
+      const x = g.side + 6, y = -8;
       let petals = "";
       for (let i = -2; i <= 2; i++) petals += `<ellipse cx="${i * 3.2}" cy="0" rx="3" ry="7" fill="${i % 2 ? "#F4B6C2" : "#F8CDD6"}" stroke="#E79AAB" stroke-width="0.5" transform="rotate(${i * 16} ${i * 3.2} 5)"/>`;
       return `<path d="M${x - 12} -36 Q${x - 4} -36 ${x} -12" fill="none" stroke="#9C8467" stroke-width="1.6"/>
@@ -153,21 +164,22 @@ const Rabbit = (() => {
     memorial: { face: "calm", front: (g) => {   // 흰 국화 한 송이 (현충일: 꽃가루·뛰기 없음)
       let p = "";
       for (let i = 0; i < 14; i++) p += `<ellipse cx="0" cy="-4.6" rx="1.3" ry="4" fill="#FBFBF8" stroke="#D9D9D0" stroke-width="0.4" transform="rotate(${i * 25.7})"/>`;
-      return `<path d="M${g.cheekX - 6} 34 Q${g.cheekX - 2} 20 ${g.cheekX + 2} 6" fill="none" stroke="#7FA37E" stroke-width="1.8"/>
-        <ellipse cx="${g.cheekX - 2}" cy="22" rx="2.2" ry="4.5" fill="#9CC3AE" transform="rotate(-40 ${g.cheekX - 2} 22)"/>
-        <g transform="translate(${g.cheekX + 2} 4) scale(1.5)">${p}<circle r="2.2" fill="#F1E3B0"/></g>`;
+      const x = g.side - 6;
+      return `<path d="M${x - 8} 40 Q${x - 4} 24 ${x} 8" fill="none" stroke="#7FA37E" stroke-width="1.8"/>
+        <ellipse cx="${x - 4}" cy="26" rx="2.2" ry="4.5" fill="#9CC3AE" transform="rotate(-40 ${x - 4} 26)"/>
+        <g transform="translate(${x} 6) scale(1.5)">${p}<circle r="2.2" fill="#F1E3B0"/></g>`;
     } },
-    hangeul: { front: (g) => `<g transform="translate(${g.cheekX - 6} 4) scale(1.4)">
+    hangeul: { front: (g) => `<g transform="translate(${g.side - 22} 14) scale(1.3)">
       <rect width="20" height="20" rx="4" fill="#FFF8E6" stroke="#D8C69A"/>
       <text x="10" y="14.6" text-anchor="middle" font-size="13" font-weight="700" fill="#5A4A3A" font-family="sans-serif">한</text></g>` },
     chuseok: {
-      back: () => `<circle cx="34" cy="-44" r="22" fill="#F7E3A3"/><circle cx="27" cy="-50" r="4" fill="#F1D88E"/><circle cx="40" cy="-38" r="2.6" fill="#F1D88E"/>`,
+      back: () => `<circle cx="40" cy="-50" r="21" fill="#F7E3A3"/><circle cx="33" cy="-56" r="4" fill="#F1D88E"/><circle cx="46" cy="-44" r="2.6" fill="#F1D88E"/>`,
       front: (g) => [["#F8CDD6", -g.footX - 14], ["#CFE3C8", g.footX + 14], ["#FBF6EA", g.footX + 26]].map(([col, x]) =>
-        `<path d="M${x - 7} 40 Q${x} 29 ${x + 7} 40 Z" fill="${col}" stroke="#D8CDB8" stroke-width="0.6"/>`).join(""),
+        `<path d="M${x - 7} 47 Q${x} 36 ${x + 7} 47 Z" fill="${col}" stroke="#D8CDB8" stroke-width="0.6"/>`).join(""),
     },
-    christmas: { front: () => `<path d="M-24 -31 Q-6 -78 40 -60 Q12 -52 24 -31 Z" fill="#B5484F" stroke="#9C3B42" stroke-width="0.8"/>
-      <rect x="-27" y="-35" width="54" height="9" rx="4.5" fill="#FBFAF7" stroke="#E2DDD3"/>
-      <circle cx="41" cy="-60" r="5.5" fill="#FBFAF7" stroke="#E2DDD3"/>` },
+    christmas: { front: () => `<path d="M-23 -42 Q-4 -84 37 -70 Q11 -62 23 -42 Z" fill="#B5484F" stroke="#9C3B42" stroke-width="0.8"/>
+      <rect x="-26" y="-46" width="52" height="9" rx="4.5" fill="#FBFAF7" stroke="#E2DDD3"/>
+      <circle cx="38" cy="-70" r="5.5" fill="#FBFAF7" stroke="#E2DDD3"/>` },
   };
 
   const inked = (str) => str.replace(/stroke="#[0-9A-Fa-f]{3,6}" stroke-width="0\.[4-9]"/g, `stroke="${LINE}" stroke-width="1.6"`)
@@ -179,26 +191,27 @@ const Rabbit = (() => {
     if (sick) return sickSvg(g, label);
     const w = WEAR[wear] ?? {};
     const faceKind = kind ?? w.face ?? (snackNo !== null ? "chew" : "smile");
-    const W = g.cheekX + g.cheekR + 30;
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-W} -80 ${2 * W} 130" role="img" aria-label="${label}">`
+    const W = g.side + 34;
+    return `<svg
+ xmlns="http://www.w3.org/2000/svg" viewBox="${-W} -80 ${2 * W} 130" role="img" aria-label="${label}">`
       + inked(w.back?.(g) ?? "") + body(g) + face(g, faceKind) + inked(w.front?.(g) ?? "")
       + inked((work ? workout(g) : "") + (snackNo !== null ? snack(g, snackNo) : "")) + "</svg>";
   }
 
-  // 배탈 나서 누운 토끼 (정면에서 본 모습): 베개를 베고, 이마에 얼음주머니, 이불은 볼 아래까지
+  // 배탈 나서 누운 토끼 (정면에서 본 모습): 베개를 베고, 이마에 얼음주머니, 이불은 몸통을 덮는다
   function sickSvg(g, label) {
-    const W = g.cheekX + g.cheekR + 30;
-    const bw = g.cheekX + g.cheekR + 8;
+    const W = g.side + 34;
+    const bw = g.bx + 6;
     let stripes = "";
-    for (let x = -bw + 14; x < bw - 6; x += 16) stripes += `<path d="M${x} 26 L${x} 48" stroke="#E6EFF7" stroke-width="3"/>`;
+    for (let x = -bw + 14; x < bw - 6; x += 16) stripes += `<path d="M${x} 14 L${x} 50" stroke="#E6EFF7" stroke-width="3"/>`;
     return inked(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-W} -80 ${2 * W} 130" role="img" aria-label="${label}">`
-      + `<rect x="${-bw - 4}" y="-58" width="${2 * bw + 8}" height="44" rx="20" fill="#F3EEE6" stroke="#E3D6C3"/>`
+      + `<rect x="${-g.hx - 18}" y="-70" width="${2 * g.hx + 36}" height="46" rx="20" fill="#F3EEE6" stroke="#E3D6C3"/>`
       + body(g) + face(g, "sick")
-      + `<ellipse cx="0" cy="-33" rx="15" ry="6.5" fill="#BFE0F2" stroke="#9CC0E6" stroke-width="0.8"/>`
-      + `<path d="M-6 -36 q6 -3 12 0" stroke="#E6F3FA" stroke-width="1.6" fill="none" stroke-linecap="round"/>`
-      + `<path d="M${-bw} 22 Q0 12 ${bw} 22 L${bw} 50 L${-bw} 50 Z" fill="#CFE0EE" stroke="#A9C3DA" stroke-width="0.8"/>`
+      + `<ellipse cx="0" cy="-42" rx="14" ry="6" fill="#BFE0F2" stroke="#9CC0E6" stroke-width="0.8"/>`
+      + `<path d="M-6 -45 q6 -3 12 0" stroke="#E6F3FA" stroke-width="1.6" fill="none" stroke-linecap="round"/>`
+      + `<path d="M${-bw} 10 Q0 0 ${bw} 10 L${bw} 50 L${-bw} 50 Z" fill="#CFE0EE" stroke="#A9C3DA" stroke-width="0.8"/>`
       + stripes
-      + `<path d="M${-bw} 22 Q0 12 ${bw} 22" fill="none" stroke="#FBFAF7" stroke-width="5" stroke-linecap="round"/></svg>`);
+      + `<path d="M${-bw} 10 Q0 0 ${bw} 10" fill="none" stroke="#FBFAF7" stroke-width="5" stroke-linecap="round"/></svg>`);
   }
 
   // 화면에 넣을 요소. 그림 높이를 정하면 살찐 만큼 가로가 넓어진다
