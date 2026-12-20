@@ -258,7 +258,7 @@ test("루프 단계 기록: 콘텐츠 기록과 날짜별 기록에 함께 남�
   assert.throws(() => Review.markLoopStep("voa-a", "dance"));
 });
 
-test("하루 목표: 루프 한 단계 이상 + 오늘 차례 복습을 끝내야 달성", () => {
+test("AC-32: 하루 목표는 오늘 차례 복습을 끝내고, 대화 한 단계 이상", () => {
   fresh("2026-11-12");
   const terms = [{ id: "c1" }];
   assert.equal(Review.goalMet(terms), false);               // 아무것도 안 함
@@ -292,11 +292,11 @@ test("내 기록: 연속 공부일은 오늘(안 했으면 어제)부터 끊기�
   setDate("2026-11-11");
   Review.markLoopStep("a/0", "gist");
   setDate("2026-11-12");
-  assert.equal(Review.loopStreak(), 2);              // 오늘은 아직 → 어제까지 2일
+  assert.equal(Review.studyStreak(), 2);              // 오늘은 아직 → 어제까지 2일
   Review.markLoopStep("a/1", "listen");
-  assert.equal(Review.loopStreak(), 3);
+  assert.equal(Review.studyStreak(), 3);
   setDate("2026-11-14");
-  assert.equal(Review.loopStreak(), 0);              // 하루 빠짐
+  assert.equal(Review.studyStreak(), 0);              // 하루 빠짐
   assert.deepEqual(Object.keys(Review.getLoopLog()).sort(), ["2026-11-10", "2026-11-11", "2026-11-12"]);
 });
 

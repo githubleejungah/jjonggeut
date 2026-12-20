@@ -4,10 +4,12 @@
    필드워드(field-words) app.js의 작은 도구(t, h, icon, progressRing, inAppNotice, route)를 가져왔다.
 
    화면
-     #/                   홈: 오늘의 루프 (이어 하기 / 콘텐츠 고르기)
+     #/                   홈: 이동 중에 외우기, 아래 줄에 복습·대화·기록
      #/library            콘텐츠 고르기 (loop.js)
      #/loop/<id>/<단계>   오늘의 루프 6단계 (loop.js)
      #/done/<id>          마침·축하 (loop.js)
+     #/commute            이동 중 슬라이드 (commute.js)
+     #/words              내 단어 넣기 (words.js)
      #/progress           내 기록 (6단계)
      #/about              정보 · 소리 확인 · 기록 백업
    ========================================================= */
@@ -65,6 +67,9 @@ const ICONS = {
   plus: "M12 5v14 M5 12h14",
   play: "M8 5v14l11-7z",
   pause: "M8 5v14 M16 5v14",
+  mute: "M4 9v6h4l5 4V5L8 9H4z M17 9.5l5 5 M22 9.5l-5 5",
+  repeat: "M4 12a8 8 0 0 1 14-5l2 2 M20 4v5h-5 M20 12a8 8 0 0 1-14 5l-2-2 M4 20v-5h5",
+  walk: "M13 4a1.5 1.5 0 1 0 0 .01 M10 21l2-6 3 3v3 M12 15l-1-5 4 2 3 1 M11 10l-3 2-1 3",
   mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v3",
   user: "M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M4 21c0-4 3.6-7 8-7s8 3 8 7",
   both: "M9 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10z M15 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10z",
@@ -137,7 +142,8 @@ function linkRow(href, iconName, title, desc) {
 function renderTopbar(home) {
   topbar.replaceChildren(home
     ? h("h1", { class: "brand" }, h("img", { src: "img/rabbit.svg?v=2026111230", alt: "", class: "brand-rabbit" }), t("app.name"))
-    : h("a", { class: "back", href: "#/" }, withIcon("back", t("back"))));
+    // 홈 주소에 머문 채 다른 화면을 그렸을 때(단어 마침)는 주소가 안 바뀌므로 직접 다시 그린다
+    : h("a", { class: "back", href: "#/", onclick: () => { if ((location.hash || "#/") === "#/") route(); } }, withIcon("back", t("back"))));
 }
 
 /* ---------- 관심사 ---------- */
@@ -304,37 +310,38 @@ function currentContent() {
 function renderHome() {
   renderTopbar(true);
   const interests = Review.getSettings().interests;
-  const cur = currentContent();
-  // 진행 링: 이어 할 콘텐츠의 마친 장면 수 / 전체 장면 수
-  const total = cur ? cur.c.scenes.length : 1;
-  const doneSteps = cur ? scenesDone(cur.c) : 0;
+  const cur = currentContent();      // 이어 들을 대화. 큰 버튼은 단어에 주고 대화는 아래 줄로 (2026-12-20 결정)
   const met = Review.goalMet(Review.getCards());
   const due = reviewDue();
-  app.replaceChildren(
+  const words = wordsToday();
+  app.replaceChildren(...[
     h("p", { class: "tagline" }, t("app.tagline")),
-    interests.length > 0 && h("p", { class: "interest-line" },
-      h("span", {}, t("home.interests", { list: interestNames(interests) })),
-      h("a", { href: "#/interests" }, t("home.interests.change"))),
+    pendingSection(),
     h("section", { class: "start-panel" },
       h("div", { class: "start-row" },
-        progressRing(doneSteps, total, 104, true),
+        progressRing(words.done, words.total, 104, true),
         h("div", { class: "start-text" },
           h("h2", {}, t("home.today")),
-          h("p", { class: "info-line" }, cur ? t("home.scene", { title: cur.c.title_ko, k: firstOpenScene(cur.c) + 1, n: cur.c.scenes.length }) : t("home.none")),
-          due > 0 && h("p", { class: "info-line" }, h("a", { href: "#/review" }, t("home.review.due", { n: due }))),
+          h("p", { class: "info-line" }, words.due ? t("home.words.due", { n: words.due })
+            : words.fresh ? t(Review.bundlesToday() ? "home.words.more" : "home.words.new", { n: words.fresh }) : t("home.words.none")),
           met && h("p", { class: "goal-line" }, icon("check"), t("home.goal.met")))),
-      cur
-        ? h("a", { class: "btn primary", href: `#/loop/${cur.c.id}/${firstOpenScene(cur.c) + 1}` }, ...withIcon("arrow", t("home.continue")))
-        : h("a", { class: "btn primary", href: "#/library" }, ...withIcon("arrow", t("home.start")))),
+      h("button", { class: "btn primary", type: "button", onclick: openCommute },
+        ...withIcon("walk", t(Slide.session() ? "home.commute.resume" : "home.commute")))),
     rabbitCard(),
     h("nav", { class: "link-list" },
       linkRow("#/review", "cards", t("home.review"),
         due > 0 ? t("home.review.desc", { n: due }) : t("home.review.none", { n: Review.getCards().length })),
+      linkRow("#/words", "plus", t("mywords.title"), t("home.words.desc")),
+      cur && linkRow(`#/loop/${cur.c.id}/${firstOpenScene(cur.c) + 1}`, "speaker", t("home.talk"),
+        t("home.scene", { title: cur.c.title_ko, k: firstOpenScene(cur.c) + 1, n: cur.c.scenes.length })),
       linkRow("#/library", "book", t("home.library"), t("home.library.desc", { n: state.contents.length })),
       linkRow("#/progress", "chart", t("home.progress"), t("home.progress.desc"))),
+    interests.length > 0 && h("p", { class: "interest-line" },
+      h("span", {}, t("home.interests", { list: interestNames(interests) })),
+      h("a", { href: "#/interests" }, t("home.interests.change"))),
     // 정보 화면은 필요한 사람만 찾아 들어가도록 맨 아래 작은 링크로 둔다
     h("p", { class: "footer" }, h("a", { href: "#/about" }, t("home.about"))),
-  );
+  ].filter(Boolean));
 }
 
 // 오늘의 계절·기념일 (꾸미기를 끈 사람은 null). 날짜는 앱의 하루 경계(새벽 4시)를 따른다
@@ -388,21 +395,20 @@ function renderRabbits() {
 }
 
 /* ---------- 화면 2: 내 기록 ---------- */
-// 카드의 뜻: 카드에는 표현 번호만 담고, 뜻은 콘텐츠 데이터에서 찾는다(데이터가 고쳐지면 뜻도 따라 고쳐진다)
-const cardMeaning = (card) => state.contents.find((x) => x.id === card.content_id)?.expressions?.[card.expr]?.meaning_ko ?? "";
+// 카드의 뜻: 콘텐츠 카드에는 표현 번호만 담고, 뜻은 콘텐츠 데이터에서 찾는다(데이터가 고쳐지면 뜻도 따라 고쳐진다)
+const cardMeaning = (card) => cardInfo(card)?.e.meaning_ko ?? "";
 
 // 내 기록 (2026-11-12): 저장된 기록으로만 그린다 (화면 값이 아니라 저장소가 기준)
 let progressMonth = null;   // 달력에 보이는 달 "YYYY-MM"
 function renderProgress() {
   renderTopbar(false);
-  const log = Review.getLoopLog();
-  const days = Object.keys(log).filter((d) => Object.values(log[d]).some((s) => s.length)).sort();
+  const days = Review.studyDays();       // 단어 결과를 누른 날 + 대화를 한 날
   const cards = Review.getCards();
   const contents = state.contents.filter((c) => c.reviewed);
   const touched = contents.filter((c) => c.scenes.some((_, k) => Review.getLoop(sceneKey(c, k)).updated_at));
   if (!days.length && !cards.length) {
     app.replaceChildren(h("h2", {}, t("progress.title")), h("p", { class: "muted" }, t("progress.empty")),
-      h("a", { class: "btn primary wide", href: "#/library" }, t("home.start")));
+      h("button", { class: "btn primary wide", type: "button", onclick: openCommute }, ...withIcon("walk", t("home.commute"))));
     return;
   }
   const stat = (label, value) => h("div", { class: "stat" }, h("span", { class: "stat-num" }, value), h("span", { class: "muted small" }, label));
@@ -452,7 +458,8 @@ function renderProgress() {
   const cardItem = (c) => h("li", {},
     h("b", { lang: "en" }, c.text),
     cardMeaning(c) && h("span", { class: "small" }, t("progress.meaning"), " ", cardMeaning(c)),
-    c.mine && h("span", { class: "muted small" }, t("progress.mine"), " ", h("span", { lang: "en" }, c.mine)));
+    c.mine && h("span", { class: "muted small" }, t("progress.mine"), " ", h("span", { lang: "en" }, c.mine)),
+    removeButton(c, renderProgress));
   const cardsSection = cards.length > 0 && h("section", { class: "card", id: "my-cards" }, h("h3", {}, t("progress.recent.cards")),
     [...byDay].map(([day, list]) => h("details", { class: "day-group", open: day === Review.today() || byDay.size === 1 },
       h("summary", {}, h("b", {}, dayLabel(day)), " ", h("span", { class: "muted small" }, t("progress.unit.card", { n: list.length }))),
@@ -465,7 +472,7 @@ function renderProgress() {
     h("h2", {}, t("progress.title")),
     h("div", { class: "stat-row" },
       stat(t("progress.days"), t("progress.unit.day", { n: days.length })),
-      stat(t("progress.streak"), t("progress.unit.day", { n: Review.loopStreak() })),
+      stat(t("progress.streak"), t("progress.unit.day", { n: Review.studyStreak() })),
       cards.length > 0
         ? h("a", { class: "stat stat-link", href: "#/progress", onclick: (ev) => {     // 누르면 모은 표현으로 내려간다
             ev.preventDefault();
@@ -473,6 +480,7 @@ function renderProgress() {
           } }, h("span", { class: "stat-num" }, t("progress.unit.card", { n: cards.length })), h("span", { class: "muted small" }, t("progress.cards")))
         : stat(t("progress.cards"), t("progress.unit.card", { n: 0 }))),
     h("section", { class: "card" }, h("h3", {}, t("progress.calendar")), cal),
+    cardsSection,                    // 단어가 먼저, 대화 진도와 요지는 그 아래 (2026-12-20)
     touched.length > 0 && h("section", { class: "card" }, h("h3", {}, t("progress.scenes")),
       touched.map((c) => h("a", { class: "progress-line", href: `#/loop/${c.id}/${firstOpenScene(c) + 1}` },
         h("span", {}, h("b", {}, c.title_ko), " ",
@@ -486,7 +494,6 @@ function renderProgress() {
       retells.map((g) => h("div", { class: "gist-line" },
         h("p", { lang: "en" }, g.rec.retell_text),
         h("p", { class: "muted small" }, t("progress.gist.where", { title: g.c.title_ko, k: g.k + 1, date: g.rec.updated_at }))))),
-    cardsSection,
     h("p", { class: "muted small" }, t("progress.recording")),
   ].filter(Boolean));
 }
@@ -513,6 +520,7 @@ function renderAbout() {
     h("section", { class: "card" },
       h("h3", {}, t("about.voice")),
       speech.supported ? [info, soundTestButton(), soundTips()] : h("p", {}, t("about.voice.unsupported"))),
+    slideSettings(),
     h("section", { class: "card" }, themePicker()),
     h("section", { class: "card" },
       h("h3", {}, t("about.seasonal")),
@@ -567,6 +575,7 @@ function route() {
   const [, page, id, scene, step] = hash.split("/");
   // 루프 화면 안에서 단계만 바꿀 때는 원음 플레이어를 그대로 둔다 (같은 파일을 다시 받지 않게)
   if (!(page === "loop" && id === loopView.contentId)) cleanupLoop();
+  cleanupCommute();
   if (page !== "review") cleanupReview();
   else loopView.player?.stop();
   // 처음 시작 화면을 마치지 않았으면 먼저 그것부터 (정보 화면은 언제든 볼 수 있게 예외)
@@ -575,6 +584,8 @@ function route() {
   else if (hash === "#/progress") renderProgress();
   else if (hash === "#/rabbits") renderRabbits();
   else if (hash === "#/review") renderReview();
+  else if (hash === "#/commute") renderCommute();
+  else if (hash === "#/words") renderWords();
   else if (hash === "#/story") renderWelcome(1, true);
   else if (hash === "#/interests") renderInterests();
   else if (page === "library") renderLibrary();
@@ -601,7 +612,7 @@ function inAppNotice() {
 /* ---------- 시작 ---------- */
 applyTheme(Review.getSettings().theme);   // 문구를 받기 전에 먼저 색을 입혀 깜빡임을 줄인다
 const getJSON = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); });
-Promise.all([getJSON("i18n/ko.json?v=2026111225"), getJSON("data/contents.json?v=2026111222")])
+Promise.all([getJSON("i18n/ko.json?v=2026122003"), getJSON("data/contents.json?v=2026111222")])
   .then(([text, data]) => {
     state.text = text;
     state.contents = data.contents ?? [];

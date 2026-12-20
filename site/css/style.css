@@ -236,7 +236,7 @@ h3 { font-size: 1.05rem; margin: 0 0 8px; }
 .theme-btn[aria-pressed="true"] { border-color: var(--accent); font-weight: 700; }
 .theme-title { margin: 16px 0 0; font-weight: 600; }
 
-.interest-line { display: flex; gap: 8px; align-items: baseline; margin: -8px 0 16px; color: var(--muted); font-size: 0.95rem; }
+.interest-line { display: flex; gap: 8px; align-items: baseline; justify-content: center; margin: 16px 0 0; color: var(--muted); font-size: 0.95rem; }
 
 /* ---------- 콘텐츠 고르기 ---------- */
 .content-list { display: grid; gap: 10px; margin: 12px 0; }
@@ -500,3 +500,40 @@ details.series > summary:focus-visible { outline: 2px solid var(--accent); outli
 .grade-buttons { display: grid; gap: 8px; }
 .grade-buttons .btn { display: flex; justify-content: space-between; align-items: center; width: 100%; }
 .grade-next { font-size: 0.82rem; font-weight: 500; opacity: 0.85; }
+
+/* 이동 중에 외우기 (2026-12-20): 흔들리는 곳에서 보므로 글자를 크게, 버튼 자리는 움직이지 않게 */
+.slide { text-align: center; }
+.slide-head { display: flex; justify-content: space-between; gap: 8px; margin: 0; }
+.slide-face { min-height: 270px; display: grid; align-content: center; gap: 10px; }
+.slide-face p { margin: 0; }
+.slide-word { font-size: 2rem; font-weight: 800; line-height: 1.25; }
+.slide-meaning { font-size: 1.4rem; font-weight: 700; line-height: 1.4; }
+.slide-blank { color: var(--muted); opacity: 0.6; }
+.slide-example { padding-top: 10px; border-top: 1px dashed var(--border); }
+.slide-ask { min-height: 1.7em; margin: 8px 0; color: var(--accent-ink); font-weight: 700; }
+.slide-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.slide-controls .btn { min-height: 56px; }
+.text-btn {
+  min-height: 44px; padding: 8px 12px; border: 0; background: none; color: var(--accent);
+  font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.result-list { list-style: none; padding: 0; margin: 0; text-align: left; }
+.result-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--border); }
+.result-list li:first-child { border-top: 0; }
+.result-word { flex: 1 1 110px; min-width: 0; display: grid; }
+.result-buttons { display: flex; gap: 6px; min-height: 44px; align-items: center; }
+.result-buttons .btn { min-height: 44px; padding: 6px 10px; }
+.result-saved { display: inline-flex; align-items: center; gap: 4px; color: var(--accent-ink); font-weight: 700; }
+
+/* 내 단어 넣기 (2026-12-20) */
+.words-format { margin: 0 0 6px; }
+.words-list { list-style: none; padding: 0; margin: 14px 0 4px; display: grid; gap: 8px; }
+.words-list li { padding: 10px 12px; border-radius: 12px; background: var(--bg); border-left: 3px solid var(--accent); }
+.words-list li.off { border-left-color: var(--border); }
+.words-list p { margin: 0; }
+.words-state { display: flex; align-items: center; gap: 4px; margin-top: 4px !important; font-weight: 700; color: var(--accent-ink); }
+.words-list li.off .words-state { color: var(--muted); }
+.words-help summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; color: var(--accent-ink); }
+.words-ask { padding: 10px 12px; border-radius: 12px; background: var(--bg); user-select: all; -webkit-user-select: all; }
+.remove-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.remove-row .text-btn { padding: 4px 0; font-size: 0.88rem; }

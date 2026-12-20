@@ -1,0 +1,183 @@
+// 이동 중 슬라이드 규칙 시험. 이름 앞의 AC 번호는 docs/requirements.md의 수용 기준이다.
+// 실행: node --test tests/slide.test.js
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const Review = require("../site/js/review.js");
+const Slide = require("../site/js/slide.js");
+
+function setDate(date) {
+  const [y, m, d] = date.split("-").map(Number);
+  Review.useClock(() => new Date(y, m - 1, d, 9, 0));
+}
+function fresh(date = "2026-12-20") {
+  const mem = new Map();
+  Review.useStore({ get: (k) => mem.get(k) ?? null, set: (k, v) => mem.set(k, v), keys: () => [...mem.keys()] });
+  setDate(date);
+  return mem;
+}
+const ids = (n) => Array.from({ length: n }, (_, i) => `c:${i}`);
+const card = (id) => ({ id, content_id: "c", expr: Number(id.split(":")[1]), text: id });
+function runAll() { const seen = []; while (Slide.session()) { seen.push(Slide.step()); Slide.advance(); } return seen; }
+
+test("AC-01·02: 묶음은 5~10개, 고르지 않으면 8개", () => {
+  fresh();
+  assert.equal(Slide.choose([], ids(20)).ids.length, 8);
+  assert.equal(Slide.choose([], ids(20), 3).ids.length, 5);
+  assert.equal(Slide.choose([], ids(20), 99).ids.length, 10);
+  Review.setSettings({ slide_size: 6 });
+  assert.equal(Slide.choose([], ids(20)).ids.length, 6);
+});
+
+test("AC-28: 남은 단어가 5개보다 적으면 남은 만큼만, 없으면 묶음이 없다", () => {
+  fresh();
+  assert.deepEqual(Slide.choose(ids(3), ids(20)), { kind: "review", ids: ids(3) });
+  assert.equal(Slide.choose([], []), null);
+});
+
+test("AC-04~06: 새 단어는 함께 2번, 단어→뜻 2번(3초), 뜻→단어 3번(4초)", () => {
+  fresh();
+  Slide.start({ kind: "new", ids: ids(5) });
+  const laps = runAll().filter((s) => s.n === 1);
+  assert.deepEqual(laps.map((s) => s.front), ["both", "both", "word", "word", "meaning", "meaning", "meaning"]);
+  assert.deepEqual(laps.map((s) => s.frontMs), [5000, 5000, 3000, 3000, 4000, 4000, 4000]);
+});
+
+test("AC-08: 복습 묶음은 함께 보여 주는 바퀴가 0번", () => {
+  fresh();
+  Slide.start({ kind: "review", ids: ids(5) });
+  const steps = runAll();
+  assert.equal(steps.filter((s) => s.front === "both").length, 0);
+  assert.equal(steps.length, 25);
+});
+
+test("AC-07: 한 바퀴에 한 번씩, 바퀴가 바뀔 때도 같은 단어가 이어지지 않는다", () => {
+  for (let n = 2; n <= 10; n++) for (let t = 0; t < 200; t++) {
+    const orders = Slide.makeOrders(n, 7);
+    for (const o of orders) assert.equal(new Set(o).size, n);
+    const flat = orders.flat();
+    assert.ok(flat.every((x, i) => i === 0 || x !== flat[i - 1]));
+  }
+  assert.deepEqual(Slide.makeOrders(1, 2), [[0], [0]]);
+});
+
+test("AC-12: 멈춘 자리가 저장되어 다시 열어도 그 단어부터", () => {
+  const mem = fresh();
+  Slide.start({ kind: "new", ids: ids(5) });
+  for (let i = 0; i < 7; i++) Slide.advance();
+  const before = Slide.step();
+  const saved = new Map(mem);
+  Review.useStore({ get: (k) => saved.get(k) ?? null, set: (k, v) => saved.set(k, v) });   // 앱을 새로 연 것처럼
+  assert.deepEqual(Slide.step(), before);
+  assert.equal(before.lap, 2);
+  assert.equal(before.n, 3);
+});
+
+test("AC-14: 다 돌아도 누르기 전에는 복습 기록·카드·오늘 기록이 그대로", () => {
+  const mem = fresh();
+  Review.addCard(card("c:0"), "knew");
+  setDate("2026-12-21");
+  const others = () => JSON.stringify([...mem].filter(([k]) => k !== "jg:v1:slide"));
+  const before = others();
+  Slide.start({ kind: "review", ids: ["c:0"] }); runAll();
+  Slide.start({ kind: "new", ids: ids(6).slice(1) }); runAll();
+  assert.equal(others(), before);
+});
+
+test("AC-15: 누르지 않은 단어는 모두 남고, 누른 것만 빠진다. 다시 묶음에 넣지 않는다", () => {
+  fresh();
+  Slide.start({ kind: "new", ids: ids(5) }); runAll();
+  Slide.answer("c:1", true, card("c:1"));
+  setDate("2026-12-23");
+  assert.deepEqual(Slide.pending().map((p) => p.id), ["c:0", "c:2", "c:3", "c:4"]);
+  assert.deepEqual(Slide.choose([], ids(7)).ids, ["c:1", "c:5", "c:6"]);
+});
+
+test("새 단어는 나왔든 안 나왔든 1일 뒤", () => {
+  fresh();
+  Slide.start({ kind: "new", ids: ids(2) }); runAll();
+  assert.equal(Slide.answer("c:0", true, card("c:0")).next_review_at, "2026-12-21");
+  assert.equal(Slide.answer("c:1", false, card("c:1")).next_review_at, "2026-12-21");
+  assert.equal(Review.get("c:1").status, "confused");
+  assert.equal(Review.getCards().length, 2);
+});
+
+test("복습은 나왔으면 다음 간격, 안 나왔으면 1일 뒤. 두 번 눌러도 한 번만 기록", () => {
+  fresh();
+  Review.addCard(card("c:0"), "close"); Review.addCard(card("c:1"), "close");
+  setDate("2026-12-21");
+  Slide.start({ kind: "review", ids: ids(2) }); runAll();
+  assert.equal(Slide.answer("c:0", true).next_review_at, "2026-12-24");
+  assert.equal(Slide.answer("c:1", false).next_review_at, "2026-12-22");
+  assert.equal(Slide.answer("c:0", true), null);
+  assert.equal(Review.get("c:0").history.length, 2);
+});
+
+test("그사이 다른 화면에서 기록한 단어는 남은 결과에서 빠진다", () => {
+  fresh();
+  Review.addCard(card("c:0"), "close");
+  setDate("2026-12-21");
+  Slide.start({ kind: "review", ids: ["c:0"] }); runAll();
+  Slide.start({ kind: "new", ids: ["c:1"] }); runAll();
+  assert.equal(Slide.pending().length, 2);
+  Review.record("c:0", { confidence: "sure", correct: true });
+  Review.addCard(card("c:1"), "knew");
+  assert.deepEqual(Slide.pending(), []);
+});
+
+test("복습 차례: 하루 목표를 넘겨도 모두 주고, 급한 것부터", () => {
+  fresh();
+  Review.setSettings({ daily_goal: 3 });
+  for (const id of ids(12)) Review.addCard(card(id), id === "c:7" ? "no" : "knew");
+  setDate("2026-12-21");
+  const due = Review.due(Review.getCards());
+  assert.equal(due.length, 12);
+  assert.equal(due[0].id, "c:7");
+});
+
+test("백업에 멈춘 묶음과 남은 결과가 들어간다", () => {
+  fresh();
+  Slide.start({ kind: "new", ids: ids(5) });
+  assert.ok("jg:v1:slide" in Review.exportAll().data);
+});
+
+test("읽을 글자: 자리 표시와 괄호 풀이는 읽지 않는다", () => {
+  assert.equal(Slide.sayEn("be good at + ~ing"), "be good at doing");
+  assert.equal(Slide.sayEn("What do you mean (by) ~?"), "What do you mean (by)?");
+  assert.equal(Slide.sayEn("형용사 + enough to ~"), "enough to");
+  assert.equal(Slide.sayEn("stay with (사람) / stay at (장소)"), "stay with / stay at");
+  assert.equal(Slide.sayEn("Here's ~."), "Here's.");
+  assert.equal(Slide.sayKo("(여러 사람에게) 나눠 주다"), "나눠 주다");
+  assert.equal(Slide.sayKo("~을 잘하다"), "을 잘하다");
+});
+
+test("AC-31: 단어 결과를 하나라도 누른 날은 공부한 날, 틀어 놓기만 한 날은 아니다", () => {
+  fresh();
+  Slide.start({ kind: "new", ids: ids(3) }); runAll();
+  assert.deepEqual(Review.studyDays(), []);
+  Slide.answer("c:0", true, card("c:0"));
+  assert.deepEqual(Review.studyDays(), ["2026-12-20"]);
+  setDate("2026-12-21");
+  Review.markLoopStep("a/0", "listen");          // 대화만 한 날도 이어진다
+  assert.equal(Review.studyStreak(), 2);
+});
+
+test("AC-32: 한 묶음의 결과를 모두 눌러야 하루 목표. 묶음이 둘 남아 있어도 묶음마다 센다", () => {
+  fresh();
+  const met = () => Review.goalMet(Review.getCards());
+  Slide.start({ kind: "new", ids: ["c:0", "c:1"] }); runAll();
+  Slide.start({ kind: "new", ids: ["c:2", "c:3"] }); runAll();
+  Slide.answer("c:0", true, card("c:0")); Slide.answer("c:2", true, card("c:2"));
+  assert.equal(met(), false);
+  Slide.answer("c:1", false, card("c:1"));
+  assert.equal(Review.bundlesToday(), 1);
+  assert.equal(met(), true);
+  Slide.answer("c:3", true, card("c:3"));
+  assert.equal(Review.bundlesToday(), 2);
+  setDate("2026-12-21");
+  assert.equal(met(), false);                    // 다음 날은 복습 4개가 남았다
+  Slide.start({ kind: "review", ids: ids(4) }); runAll();
+  ids(4).slice(0, 3).forEach((id) => Slide.answer(id, true));
+  assert.equal(met(), false);
+  Slide.answer("c:3", true);
+  assert.equal(met(), true);
+});

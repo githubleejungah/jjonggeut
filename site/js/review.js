@@ -11,6 +11,7 @@
      jg:v1:today             오늘 기록
      jg:v1:log               날짜별 일지 (지우지 않는다)
      jg:v1:settings          하루 목표 등 설정
+     jg:v1:slide             이동 중 슬라이드 (규칙은 slide.js)
    ========================================================= */
 
 const Review = (() => {
@@ -27,7 +28,8 @@ const Review = (() => {
   const HISTORY_KEEP = 20;
 
   // interests: 처음 시작할 때 고른 관심사(최대 3개), onboarded: 처음 시작 화면을 마쳤는지
-  const DEFAULT_SETTINGS = { daily_goal: 10, min_goal: 3, interests: [], onboarded: false, theme: "peach" };
+  const DEFAULT_SETTINGS = { daily_goal: 10, min_goal: 3, interests: [], onboarded: false, theme: "peach",
+    slide_size: 8, slide_sound: true };      // 이동 중: 한 묶음의 단어 수(5~10), 소리
   const SECONDS_PER_CARD = 30;      // 남은 시간 계산용 (한 장에 약 30초)
   const MIN_NEW_RATIO = 0.3;        // 하루 목표 중 새 카드에 남겨 둘 비율
 
@@ -37,6 +39,7 @@ const Review = (() => {
   let store = {
     get: (k) => { try { return localStorage.getItem(k); } catch { return memory.get(k) ?? null; } },
     set: (k, v) => { try { localStorage.setItem(k, v); } catch { memory.set(k, v); } },
+    remove: (k) => { try { localStorage.removeItem(k); } catch { memory.delete(k); } },
     keys: () => { try { return Object.keys(localStorage); } catch { return [...memory.keys()]; } },
   };
   function useStore(custom) { store = custom; }          // 시험에서 가짜 저장소를 끼울 때
@@ -315,21 +318,39 @@ const Review = (() => {
   function loopToday() { return read("looplog", {})[today()] ?? {}; }
   function getLoopLog() { return read("looplog", {}); }
 
-  // 연속 공부일: 오늘(아직 안 했으면 어제)부터 거꾸로, 루프를 한 단계 이상 한 날이 끊기지 않은 수
-  function loopStreak() {
-    const log = getLoopLog();
-    const did = (d) => Object.values(log[d] ?? {}).some((steps) => steps.length > 0);
+  // ----- 단어 묶음 기록 (2026-12-20) -----
+  // jg:v1:slidelog = { "2026-12-20": 2 }  그날 결과를 모두 누른 묶음 수. 틀어 놓기만 한 묶음은 세지 않는다
+  function markBundle() {
+    const log = read("slidelog", {});
+    write("slidelog", { ...log, [today()]: (log[today()] ?? 0) + 1 });
+  }
+  function bundlesToday() { return read("slidelog", {})[today()] ?? 0; }
+
+  // 공부한 날 (AC-31): 대화를 한 단계 이상 한 날 + 단어 결과를 하나 이상 누른 날
+  function studyDays() {
+    const loops = getLoopLog(), words = getLog();
+    return [...new Set([
+      ...Object.keys(loops).filter((d) => Object.values(loops[d]).some((steps) => steps.length > 0)),
+      ...Object.keys(words).filter((d) => words[d].seen?.length > 0),
+    ])].sort();
+  }
+
+  // 연속 공부일: 오늘(아직 안 했으면 어제)부터 거꾸로, 공부한 날이 끊기지 않은 수
+  function studyStreak() {
+    const days = new Set(studyDays());
     let n = 0;
-    let d = did(today()) ? today() : addDays(today(), -1);
-    while (did(d)) { n += 1; d = addDays(d, -1); }
+    let d = days.has(today()) ? today() : addDays(today(), -1);
+    while (days.has(d)) { n += 1; d = addDays(d, -1); }
     return n;
   }
 
   // ----- 표현 카드 (F-09, 2026-11-12) -----
-  // jg:v1:cards = [{ id, content_id, expr, text, added_at, sentence? }]  내가 모은 표현 카드 목록
+  // jg:v1:cards = [{ id, content_id, expr, text, added_at, mine?, mine_ko? }]  내가 모은 표현 카드 목록
+  //   붙여 넣은 단어는 콘텐츠가 없으므로 글자를 카드에 담는다: { id: "w:단어", text, ipa?, ko, added_at, mine?, mine_ko? }
   // 카드를 담을 때 '먼저 떠올려 본 결과'(확신도 × 맞음)를 첫 기록으로 남겨 간격 반복을 시작한다.
   //   알았음 → sure/맞음(상자 1, 내일), 비슷했음 → unsure/맞음, 몰랐음 → dontknow (내일 다시)
-  const GUESS = { knew: ["sure", true], close: ["unsure", true], no: ["dontknow", false] };
+  //   이동 중에서 안 나왔음(missed) → unsure/틀림
+  const GUESS = { knew: ["sure", true], close: ["unsure", true], no: ["dontknow", false], missed: ["unsure", false] };
   function getCards() { return read("cards", []); }
   function hasCard(id) { return getCards().some((c) => c.id === id); }
   function addCard(card, guess = "no") {
@@ -342,7 +363,42 @@ const Review = (() => {
     return true;
   }
 
-  // 하루 목표 달성 (2026-11-11 결정): 오늘 차례인 복습을 끝내고 루프를 한 단계 이상 했다
+  // ----- 붙여 넣은 단어 (2026-12-20) -----
+  // 같은 단어인지 볼 때 쓰는 글자: 앞뒤 빈칸·이어진 빈칸·대소문자·둥근 따옴표 차이를 없앤다
+  const normalizeWord = (s) => s.normalize("NFC").replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim().toLowerCase();
+
+  // 담기만 하고 공부한 것으로 세지 않는다: 오늘 기록·일지에 쓰면 하루 목표가 차서 그날 복습이 안 나온다.
+  // history가 비어 있으면 아직 한 번도 떠올려 보지 않은 단어다. 첫 복습은 1일 뒤.
+  function addWords(list) {
+    const cards = getCards();
+    const have = new Set(cards.map((c) => c.id));
+    const fresh = list.filter((c) => !have.has(c.id) && have.add(c.id));
+    const now = today();
+    write("cards", [...cards, ...fresh.map((c) => ({ ...c, added_at: now }))]);
+    for (const c of fresh) {
+      write(`review:${c.id}`, { box: 1, status: "unknown", last_at: now, next_review_at: addDays(now, intervalFor(1)), lapses: 0, history: [] });
+    }
+    return fresh.length;
+  }
+  const isUntried = (id) => get(id)?.history.length === 0;
+
+  function setExample(id, mine, mine_ko) {
+    write("cards", getCards().map((c) => (c.id === id ? { ...c, mine, mine_ko } : c)));
+  }
+
+  // 카드와 복습 기록을 지운다. 붙여 넣은 단어는 id에 글자가 들어 있어 일지에서도 글자를 지운다
+  // ('공부한 날'과 그날의 개수는 남게 글자 없는 자리 표시 "w:"로 바꾼다)
+  function removeCard(id) {
+    write("cards", getCards().filter((c) => c.id !== id));
+    if (store.remove) store.remove(`${PREFIX}review:${id}`);
+    else write(`review:${id}`, null);
+    if (!id.startsWith("w:")) return;
+    const strip = (day) => Object.fromEntries(Object.entries(day).map(([k, v]) => [k, Array.isArray(v) ? v.map((x) => (x === id ? "w:" : x)) : v]));
+    write("today", strip(getToday()));
+    write("log", Object.fromEntries(Object.entries(getLog()).map(([d, day]) => [d, strip(day)])));
+  }
+
+  // 하루 목표 달성 (2026-12-20 결정, AC-32): 오늘 차례인 복습을 끝내고, 단어 한 묶음을 마쳤거나 대화를 한 단계 이상 했다
   // terms: 복습 카드 목록 (4단계 전에는 빈 목록)
   function goalMet(terms = []) {
     const now = today();
@@ -352,28 +408,31 @@ const Review = (() => {
       return rec && rec.next_review_at <= now && !t.seen.includes(term.id);
     });
     const loopSteps = Object.values(loopToday()).reduce((n, steps) => n + steps.length, 0);
-    return !reviewsLeft && loopSteps >= 1;
+    return !reviewsLeft && (bundlesToday() >= 1 || loopSteps >= 1);
   }
 
   // ----- 오늘 할 카드 목록 만들기 -----
   // 복습 예정 카드를 먼저(급한 상태 순), 남는 자리만큼 새 카드. 오늘 이미 본 카드는 다시 넣지 않는다.
   const URGENCY = { misconception: 0, confused: 1, unknown: 2, shaky: 3, known: 4 };
+  // 차례가 된 카드 모두 (급한 순, 하루 목표로 자르지 않는다). 이동 중 슬라이드도 쓴다
+  function due(terms) {
+    const seen = getToday().seen;
+    const now = today();
+    return terms.filter((term) => !seen.includes(term.id))
+      .map((term) => ({ term, rec: get(term.id) }))
+      .filter(({ rec }) => rec && rec.next_review_at <= now)
+      .sort((a, b) =>
+        URGENCY[a.rec.status] - URGENCY[b.rec.status] || a.rec.next_review_at.localeCompare(b.rec.next_review_at))
+      .map(({ term }) => term);
+  }
   // extra: 목표를 채운 뒤 "더 하기"를 눌렀을 때 오늘만 늘리는 장 수
   function plan(terms, { extra = 0 } = {}) {
     const daily_goal = getSettings().daily_goal + extra;
     const t = getToday();
     const now = today();
-    const due = [], fresh = [];
-    for (const term of terms) {
-      if (t.seen.includes(term.id)) continue;
-      const rec = get(term.id);
-      if (!rec) fresh.push(term);
-      else if (rec.next_review_at <= now) due.push({ term, rec });
-    }
-    due.sort((a, b) =>
-      URGENCY[a.rec.status] - URGENCY[b.rec.status] || a.rec.next_review_at.localeCompare(b.rec.next_review_at));
+    const fresh = terms.filter((term) => !t.seen.includes(term.id) && !get(term.id));
     const left = Math.max(daily_goal - t.seen.length, 0);
-    const dueIds = due.map((d) => d.term.id);
+    const dueIds = due(terms).map((term) => term.id);
 
     // 새 카드 최소 자리 (2026-11-12 사용자 의견: "어제 본 만큼 복습을 끝내야 새 단어가 나와서 지루하다")
     //   하루 목표의 30%(10장이면 3장)는 새 카드에 남겨 둔다. 새로움이 동기를 지켜 준다.
@@ -451,10 +510,11 @@ const Review = (() => {
 
   return {
     classify, nextBox, intervalFor, record, get, getToday, getSettings, setSettings,
-    plan, counts, makeQuiz, today, addDays, useStore, useClock,
+    load: read, save: write,          // slide.js가 같은 저장소와 앞머리를 쓰게
+    plan, due, counts, makeQuiz, today, addDays, useStore, useClock,
     getLog, ensureLog, stats, exportAll, importAll, planWrap, practice, markWrapped,
-    getLoop, saveLoop, markLoopStep, loopToday, getLoopLog, loopStreak, goalMet, LOOP_STEPS,
-    getCards, hasCard, addCard,
+    getLoop, saveLoop, markLoopStep, loopToday, getLoopLog, studyDays, studyStreak, markBundle, bundlesToday, goalMet, LOOP_STEPS,
+    getCards, hasCard, addCard, addWords, setExample, removeCard, isUntried, normalizeWord,
     INTERVALS, MAINTAIN_BOX,
   };
 })();

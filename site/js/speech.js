@@ -82,10 +82,11 @@ const Speech = (() => {
 
     // 그 언어의 음성 중 "가장 좋은" 것을 고른다. 기기마다 들어 있는 음성이 다르다.
     //   Natural·Neural(신경망 음성) > Online > Google > Enhanced·Premium(아이폰 고품질)
-    voiceFor(lang) {
+    // localOnly: 글을 회사 서버로 보내 소리를 만드는 음성을 뺀다 (붙여 넣은 단어, 2026-12-20)
+    voiceFor(lang, localOnly = false) {
       if (!this.supported) return undefined;
       const prefix = lang.slice(0, 2);
-      const candidates = speechSynthesis.getVoices().filter((v) => v.lang.replace("_", "-").startsWith(prefix));
+      const candidates = speechSynthesis.getVoices().filter((v) => v.lang.replace("_", "-").startsWith(prefix) && (!localOnly || v.localService));
       const score = (v) =>
         (/natural|neural/i.test(v.name) ? 100 : 0) +
         (/online/i.test(v.name) ? 60 : 0) +
@@ -118,13 +119,14 @@ const Speech = (() => {
       this.start(owner, makeParts());
     },
 
-    // parts: [{ text, lang, sec? }] 또는 [{ pause: 3000 }] (예: F-24 "한국어 상황 → 3초 쉼 → 영어")
+    // local: true면 기기 안 음성으로만 읽는다. 없거나 실패하면 소리 없이 넘어간다 (다른 음성으로 바꾸지 않는다)
+    // parts: [{ text, lang, sec?, local? }] 또는 [{ pause: 3000 }] (예: F-24 "한국어 상황 → 3초 쉼 → 영어")
     start(owner, parts, onFinish) {
       this.stop();
       this.owner = owner;
       this.onFinish = onFinish ?? null;
       this.queue = parts.flatMap((p) =>
-        p.pause ? [p] : sentences(p.text, p.lang).map((s) => ({ text: s, lang: p.lang, sec: p.sec })));
+        p.pause ? [p] : sentences(p.text, p.lang).map((s) => ({ text: s, lang: p.lang, sec: p.sec, local: p.local })));
       this.run(0);
     },
 
@@ -161,7 +163,8 @@ const Speech = (() => {
       const say = (p, i, isRetry) => {
         const u = new SpeechSynthesisUtterance(p.text);
         u.lang = p.lang;
-        const voice = this.useDefaultVoice ? null : this.voiceFor(p.lang);
+        const voice = p.local ? this.voiceFor(p.lang, true) : this.useDefaultVoice ? null : this.voiceFor(p.lang);
+        if (p.local && !voice) { this.lastError = "기기 안 음성 없음"; next(i + 1); return; }
         if (voice) u.voice = voice;
         u.rate = this.rate;
 
@@ -172,7 +175,7 @@ const Speech = (() => {
         const fail = (reason) => {
           if (finished || myToken !== this.token) return;
           this.lastError = reason;
-          if (voice && !isRetry) {                     // ①
+          if (voice && !isRetry && !p.local) {         // ①
             finished = true;
             this.useDefaultVoice = true;
             clearInterval(this.watch);
@@ -239,6 +242,9 @@ const Speech = (() => {
       this.listeners.forEach((fn) => fn());
     },
   };
+
+  // 음성 목록은 처음 물어볼 때 만들기 시작하는 브라우저가 있다. 미리 한 번 불러 둔다
+  if (speech.supported) speechSynthesis.getVoices();
 
   return { speech, sentences, clean, koreanCounters, replaceWords, WORD_SAY, SPEECH_FIXES };
 })();
