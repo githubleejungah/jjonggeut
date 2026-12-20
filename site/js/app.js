@@ -136,7 +136,7 @@ function linkRow(href, iconName, title, desc) {
 
 function renderTopbar(home) {
   topbar.replaceChildren(home
-    ? h("h1", { class: "brand" }, h("img", { src: "img/rabbit.svg?v=2026111227", alt: "", class: "brand-rabbit" }), t("app.name"))
+    ? h("h1", { class: "brand" }, h("img", { src: "img/rabbit.svg?v=2026111230", alt: "", class: "brand-rabbit" }), t("app.name"))
     : h("a", { class: "back", href: "#/" }, withIcon("back", t("back"))));
 }
 
@@ -247,7 +247,7 @@ function renderWelcome(step = 1, again = false) {
     app.replaceChildren(
       !again && h("p", { class: "step-label" }, t("welcome.step", { n: 1, total: 2 })),
       h("section", { class: "card welcome" },
-        h("img", { src: "img/rabbit.svg?v=2026111227", alt: "", class: "rabbit-big" }),
+        h("img", { src: "img/rabbit.svg?v=2026111230", alt: "", class: "rabbit-big" }),
         h("h2", {}, t("welcome.sound.title")),
         h("p", { class: "muted small" }, t("welcome.sound.desc")),
         h("div", { class: "story" }, lines),
