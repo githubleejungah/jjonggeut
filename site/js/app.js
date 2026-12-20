@@ -51,6 +51,11 @@ function h(tag, props = {}, ...children) {
   return el;
 }
 
+// 화면 채우기. replaceChildren에 빈 값을 그대로 넘기면 "undefined", "null" 같은 글자가 찍히므로 h()처럼 거른다
+function fill(el, ...children) {
+  el.replaceChildren(...children.flat().filter((c) => c !== undefined && c !== null && c !== false));
+}
+
 // 직접 그린 선 아이콘 (이모지 대신). 선 색은 글자색(currentColor)을 따라간다.
 const ICONS = {
   speaker: "M4 9v6h4l5 4V5L8 9H4z M16 8.5a5 5 0 0 1 0 7 M18.5 6a8.5 8.5 0 0 1 0 12",
@@ -250,7 +255,7 @@ function renderWelcome(step = 1, again = false) {
       h("p", { class: `story-line${p.lang.startsWith("en") ? " en" : ""}`, "data-sec": p.key, lang: p.lang.slice(0, 2) }, t(p.key)));
     speech.onSentence = (p) => lines.forEach((el) => el.classList.toggle("reading", el.dataset.sec === p.sec));
     speech.listeners.add(() => { if (speech.status === "idle") lines.forEach((el) => el.classList.remove("reading")); });
-    app.replaceChildren(
+    fill(app,
       !again && h("p", { class: "step-label" }, t("welcome.step", { n: 1, total: 2 })),
       h("section", { class: "card welcome" },
         h("img", { src: "img/rabbit.svg?v=2026111230", alt: "", class: "rabbit-big" }),

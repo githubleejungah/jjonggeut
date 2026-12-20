@@ -196,7 +196,7 @@ function soundButton() {
 function drawStep(st, item, side, revealed = null) {
   const showWord = side !== "meaning", showMeaning = side !== "word";
   const ask = revealed ? "slide.ask.check" : side === "both" ? "slide.ask.both" : side === "word" ? "slide.ask.word" : "slide.ask.meaning";
-  commuteView.box.replaceChildren(
+  fill(commuteView.box,
     slideHead(st),
     h("div", { class: "slide-face" },
       h("p", { class: "slide-word", lang: "en" }, showWord ? item.text : h("span", { class: "slide-blank" }, "?")),

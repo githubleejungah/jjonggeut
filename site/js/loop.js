@@ -757,7 +757,7 @@ function renderDone(id, sceneNo) {
   celebrateNext = false;
   const { art: rabbit, note } = rabbitMoment(occ);
   if (party) requestAnimationFrame(() => confetti(rabbit, occ?.confetti));
-  app.replaceChildren(
+  fill(app,
     h("section", { class: "card welcome" },
       rabbit,
       h("h2", {}, t(met ? "done.goal" : "done.step")),
