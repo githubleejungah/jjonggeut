@@ -232,20 +232,30 @@ test("문장 묶음의 결과: 나왔으면 다음 간격, 안 나왔으면 1일
   assert.equal(Review.bundlesToday(), 1);
 });
 
-test("AC-59: 내 단어만 외우기를 켜면 기본 표현은 복습과 하루 목표에서 빠지고, 끄면 돌아온다", () => {
+// 새 단어를 고르는 wordPool은 화면 파일에 있어, 그 함수만 꺼내 가짜 콘텐츠로 돌린다
+const wordPool = () => {
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../site/js/commute.js"), "utf8");
+  const body = src.match(/^function wordPool\(\) \{[\s\S]*?^\}/m)[0];
+  return new Function("Review", "itemOf", "sortedContents", `${body}; return wordPool();`)(Review, () => ({}), () => [{ id: "c", expressions: Array(6).fill({}) }]);
+};
+
+test("AC-59: 내 단어만 외우기를 켜면 안 외운 기본 표현만 빠지고, 외운 것은 복습과 하루 목표에 남는다", () => {
   fresh();
-  Review.addCard(card("c:0"), "close"); Review.addCard({ ...card("c:1"), mine: "My own line." }, "close");
-  Review.addWords([{ id: "w:late", text: "late", ko: "늦은" }, { ...card("c:2"), own: true }]);
-  assert.equal(Review.studyCards().length, 4);
-  Review.setSettings({ mine_only: true });
-  assert.deepEqual(Review.studyCards().map((c) => c.id), ["c:1", "w:late", "c:2"]);
+  Review.addCard(card("c:0"), "close"); Review.addCard(card("c:1"), "missed");      // 외운 기본 표현 (안 나왔다 포함)
+  Review.addWords([{ id: "w:late", text: "late", ko: "늦은" }, card("c:2")]);         // 내 단어
   setDate("2026-12-21");
-  Review.record("c:1", { confidence: "sure", correct: true });
+  assert.deepEqual(wordPool().fresh, ["w:late", "c:2", "c:3", "c:4", "c:5"]);
+  const due = wordPool().due;
+  assert.deepEqual([...due].sort(), ["c:0", "c:1"]);
+  Review.setSettings({ mine_only: true });
+  assert.deepEqual(wordPool(), { due, fresh: ["w:late", "c:2"] });
   ["w:late", "c:2"].forEach((id) => Review.record(id, { confidence: "sure", correct: true }));
   Review.markBundle();
-  assert.equal(Review.goalMet(Review.studyCards()), true);
+  assert.equal(Review.goalMet(Review.getCards()), false);      // 외운 기본 표현의 복습이 남았다
+  ["c:0", "c:1"].forEach((id) => Review.record(id, { confidence: "sure", correct: true }));
+  assert.equal(Review.goalMet(Review.getCards()), true);
   Review.setSettings({ mine_only: false });
-  assert.equal(Review.goalMet(Review.studyCards()), false);
+  assert.deepEqual(wordPool().fresh, ["c:3", "c:4", "c:5"]);
 });
 
 test("묶음 종류마다 화면에 쓸 이름이 있다", () => {

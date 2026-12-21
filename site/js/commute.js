@@ -63,9 +63,10 @@ const hasSentence = (id) => {
 // 지금 할 수 있는 단어: 차례가 된 복습(due)과 새 단어(fresh).
 // 새 단어는 붙여 넣은 것 먼저, 그다음 아직 카드가 없는 표현 (콘텐츠 고르기 화면의 순서)
 function wordPool() {
-  const cards = Review.studyCards();
+  const cards = Review.getCards();
   const due = Review.due(cards).map((k) => k.id).filter((id) => !Review.isUntried(id) && itemOf(id));
   const mine = cards.map((k) => k.id).filter((id) => Review.isUntried(id) && itemOf(id));
+  // '내 단어만 외우기'(AC-59)는 여기서만 거른다. 이미 외운 기본 표현은 카드가 있어 위의 due에 남는다
   const exprs = Review.getSettings().mine_only ? [] : sortedContents().flatMap((c) => (c.expressions ?? []).map((_, n) => `${c.id}:${n}`))
     .filter((id) => !Review.get(id));
   return { due, fresh: [...mine, ...exprs] };
@@ -317,7 +318,7 @@ function resultList() {
 // 마침 화면: 한 묶음을 마치면 토끼가 간식을 먹고(AC-34), 하루 목표를 처음 이루면 축하한다
 function renderBundleDone(n, bundle) {
   renderTopbar(false);
-  const met = Review.goalMet(Review.studyCards());
+  const met = Review.goalMet(Review.getCards());
   const firstGoal = met && Review.getSettings().celebrated_on !== Review.today();
   if (firstGoal) Review.setSettings({ celebrated_on: Review.today() });
   rabbitNext = bundle;
@@ -361,8 +362,8 @@ function slideSettings() {
       h("input", { type: "checkbox", checked: Review.getSettings().mine_only && "checked",
         onchange: (ev) => {
           Review.setSettings({ mine_only: ev.currentTarget.checked });
-          const mine = new Set(Review.studyCards().map((c) => c.id));      // 멈춰 둔 묶음에 기본 표현이 있으면 그 묶음은 버린다
-          if (ev.currentTarget.checked && Slide.session()?.ids.some((id) => !mine.has(id))) Slide.abandon();
+          // 멈춰 둔 묶음에 아직 안 외운 기본 표현이 있으면 그 묶음은 버린다
+          if (ev.currentTarget.checked && Slide.session()?.ids.some((id) => !Review.hasCard(id))) Slide.abandon();
         } }),
       h("span", {}, h("b", {}, t("slide.mine")), h("br"), h("span", { class: "muted small" }, t("slide.mine.desc")))));
 }

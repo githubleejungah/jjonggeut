@@ -49,7 +49,7 @@ const Words = ((Review) => {
       const expr = exprs.get(k);
       const mine = { mine: row.en || undefined, mine_ko: (row.en && row.en_ko) || undefined };
       return { ...row, state: "new", card: expr
-        ? { ...expr, own: true, ...mine }
+        ? { ...expr, ...mine }
         : { id: `w:${k}`, text: row.word, ipa: row.ipa || undefined, ko: row.ko, ...mine } };
     });
   }

@@ -37,13 +37,13 @@ function playCardSentence(c, i) {
 
 // 오늘 복습할 카드 수 (홈에 보여 준다)
 function reviewDue() {
-  const cards = Review.studyCards().filter((k) => cardInfo(k));
+  const cards = Review.getCards().filter((k) => cardInfo(k));
   return Review.plan(cards).queue.length;
 }
 
 function renderReview() {
   renderTopbar(false);
-  const cards = Review.studyCards().filter((k) => cardInfo(k));
+  const cards = Review.getCards().filter((k) => cardInfo(k));
   const pl = Review.plan(cards);
   const queue = pl.queue.map((id) => cards.find((k) => k.id === id));
   const result = { right: 0, again: 0 };
@@ -62,13 +62,13 @@ function renderReview() {
   }
 
   const finish = () => {
-    const firstGoal = Review.goalMet(Review.studyCards()) && Review.getSettings().celebrated_on !== Review.today();
+    const firstGoal = Review.goalMet(Review.getCards()) && Review.getSettings().celebrated_on !== Review.today();
     if (firstGoal) Review.setSettings({ celebrated_on: Review.today() });
     const art = h("span", { class: "rabbit-stage bounce" },
       Rabbit.el({ chub: rabbitState().chub, wear: todayOccasion()?.wear, label: t("rabbit.alt") }, "rabbit-art"));
     box.replaceChildren(
       h("section", { class: "card welcome" }, art,
-        h("h2", {}, t(firstGoal || Review.goalMet(Review.studyCards()) ? "done.goal" : "review.done")),
+        h("h2", {}, t(firstGoal || Review.goalMet(Review.getCards()) ? "done.goal" : "review.done")),
         h("p", {}, t("review.result", { n: queue.length, right: result.right, again: result.again })),
         h("p", { class: "muted small" }, t("review.after"))),
       h("a", { class: "btn primary wide", href: "#/" }, t("back")));
