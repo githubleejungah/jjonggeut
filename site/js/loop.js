@@ -217,7 +217,7 @@ function finishStep(c, sc, step) {
   Review.markLoopStep(sceneKey(c, sc.k), step);
   const steps = Review.LOOP_STEPS;
   const next = steps[steps.indexOf(step) + 1];
-  const firstGoal = Review.goalMet(Review.studyCards()) && Review.getSettings().celebrated_on !== Review.today();
+  const firstGoal = Review.goalMet(Review.getCards()) && Review.getSettings().celebrated_on !== Review.today();
   if (firstGoal) Review.setSettings({ celebrated_on: Review.today() });
   celebrateNext = firstGoal;
   rabbitNext = true;          // 마침 화면에 들어갈 때만 토끼 간식 흐름이 한 칸 나아간다 (새로고침으로는 안 나아감)
@@ -748,7 +748,7 @@ function rabbitMoment(occ) {
 function renderDone(id, sceneNo) {
   renderTopbar(false);
   const c = contentById(id);
-  const met = Review.goalMet(Review.studyCards());
+  const met = Review.goalMet(Review.getCards());
   const todayScenes = Object.keys(Review.loopToday()).length;
   const k = (Number(sceneNo) || 1) - 1;
   const nextScene = c && k + 1 < c.scenes.length ? k + 2 : null;
