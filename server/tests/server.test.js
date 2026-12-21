@@ -16,7 +16,7 @@ test("AC-35: 클로드가 저장하면 다섯 칸이 우편함에 담긴다", as
   const db = fakeD1(); const me = await addPerson(db);
   const client = await connect(db, me.key);
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((t) => t.name), ["save_words"]);
+  assert.deepEqual(tools.map((t) => t.name), ["save_words", "get_today_words"]);
   assert.deepEqual(tools[0].inputSchema.properties.words.items.required.sort(), ["ko", "word"]);
   const r = await save(client, [PACKED]);
   assert.match(textOf(r), /1개 저장함: packed/);
@@ -159,7 +159,7 @@ test("설정: 작동 기록과 버전별 공개 주소가 꺼져 있다", () => 
 });
 
 test("정한 주소 말고는 없는 주소다", async () => {
-  for (const p of ["/", "/api", "/api/today", "/api/inbox/", "/.well-known/oauth-authorization-server"]) {
+  for (const p of ["/", "/api", "/api/today/", "/api/inbox/", "/.well-known/oauth-authorization-server"]) {
     assert.equal((await call(fakeD1(), {}, `https://inbox.test${p}`)).status, 404);
   }
 });

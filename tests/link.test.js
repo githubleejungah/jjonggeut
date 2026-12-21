@@ -25,6 +25,7 @@ function setup({ linked = true, words = [] } = {}) {
     const body = init.body && JSON.parse(init.body);
     if (path === "/api/pair") return body.code === server.code ? answer(200, { key: server.key }) : answer(401, {});
     if (init.headers.authorization !== `Bearer ${server.key}`) return answer(401, {});
+    if (path === "/api/today") { server.today = body; return answer(server.todayStatus ?? 200, {}); }
     if (path === "/api/inbox/ack") server.words = server.words.filter((w) => !body.ids.includes(w.id));
     if (path === "/api/me") { server.words = []; server.key = null; }
     return answer(200, { words: server.words });
@@ -158,4 +159,42 @@ test("같은 때 두 번 불러도 한 번만 묻는다. 이상한 답이 와도
   assert.deepEqual((await Link.receive(EXPRS)).words, ["late"]);
   Link.useFetch(async () => new Response("<html>"));
   assert.equal((await Link.receive(EXPRS)).state, "offline");
+});
+
+test("AC-43: 오늘 단어는 바뀌었거나 날이 바뀌었을 때만, 글자만, 20개까지 보낸다", async () => {
+  const { mem, server } = setup();
+  const many = Array.from({ length: 25 }, (_, i) => `w${i}`);
+  assert.equal(await Link.sendToday(["packed", "late"]), true);
+  assert.deepEqual(server.today, { words: ["packed", "late"] });
+  assert.equal(await Link.sendToday(["packed", "late"]), false);
+  assert.equal(server.calls.length, 1);
+  assert.equal(server.calls[0].method, "PUT");
+  assert.equal(await Link.sendToday(many), true);
+  assert.equal(server.today.words.length, 20);
+  Review.useClock(() => new Date(2026, 11, 22, 9, 0));
+  assert.equal(await Link.sendToday(many), true);              // 단어가 같아도 새 날이면 다시 보낸다: 클로드가 '어제 것'으로 알지 않게
+  assert.equal(server.calls.length, 3);
+  assert.equal(JSON.stringify(Review.exportAll()).includes("w19"), false);
+  assert.equal(JSON.parse(mem.get("jg:link")).since, "2026-12-21");
+});
+
+test("AC-43, AC-45: 연결하지 않으면 안 보낸다. 못 보냈으면 다음에 다시 보낸다", async () => {
+  const off = setup({ linked: false });
+  assert.equal(await Link.sendToday(["packed"]), false);
+  assert.equal(off.server.calls.length, 0);
+  const { server } = setup();
+  server.down = true;
+  assert.equal(await Link.sendToday(["packed"]), false);
+  server.down = false; server.todayStatus = 404;               // 서버가 아직 예전 것일 때
+  assert.equal(await Link.sendToday(["packed"]), false);
+  server.todayStatus = 200;
+  assert.equal(await Link.sendToday(["packed"]), true);
+});
+
+test("보내는 사이에 연결을 끊으면 열쇠가 되살아나지 않는다", async () => {
+  const { mem } = setup();
+  const sending = Link.sendToday(["packed"]);
+  Link.clear();
+  assert.equal(await sending, false);
+  assert.equal(mem.has("jg:link"), false);
 });

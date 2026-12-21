@@ -4,10 +4,12 @@
 // 약속을 맞게 지키는지는 공식 클라이언트로 시험한다 (tests/server.test.js)
 import { readBody } from "./body.js";
 import { MAX_AT_ONCE, saveWords } from "./inbox.js";
+import { getToday } from "./today.js";
 
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];     // 앞쪽이 새것
 
 const INSTRUCTIONS = `쫑긋은 이동 중에 영어 단어를 외우는 앱이다. 여기 저장한 단어는 쫑긋에 저절로 들어간다.
+- 사용자가 "오늘 단어로 이야기하자"처럼 말하면 get_today_words로 단어를 받아, 그 단어를 넣어 영어로 대화한다.
 - 사용자가 "저장", "저장해 줘", "외울래"처럼 말하면 그 단어를 바로 저장한다.
 - 사용자가 뜻만 물어봤으면 알려 준 뒤 저장할지 한 번만 묻는다. 묻지 않고 저장하지 않는다.
 - 저장한 뒤에는 "저장했어요"처럼 짧게 말하고 대화를 이어 간다.`;
@@ -33,6 +35,13 @@ const TOOLS = [{
     } } },
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+}, {
+  name: "get_today_words",
+  title: "쫑긋의 오늘 단어 보기",
+  description: `사용자가 오늘 쫑긋에서 외우는 영어 단어를 받는다. "오늘 단어로 이야기하자", "오늘 배운 걸로 대화하자"처럼 말할 때 쓴다.
+받은 뒤에는 단어를 한꺼번에 읊거나 시험 보지 말고, 짧고 쉬운 영어로 대화를 시작해 한 번에 한두 개씩 자연스럽게 쓴다. 사용자도 그 단어로 답할 수 있게 짧은 질문 하나로 말을 끝낸다.`,
+  inputSchema: { type: "object", properties: {} },
+  annotations: { readOnlyHint: true, openWorldHint: false },
 }];
 
 const reply = (body, status = 200, headers = {}) =>
@@ -52,6 +61,18 @@ async function saveTool(args, { db, personId }) {
   return say(lines.join("\n"), result.saved.length === 0);
 }
 
+async function todayTool(_args, { db, personId }) {
+  let today;
+  try { today = await getToday(db, personId); }
+  catch { return say("지금은 오늘 단어를 볼 수 없어요. 잠시 뒤에 다시 해 주세요.", true); }
+  if (!today) return say("쫑긋이 보낸 단어가 아직 없어요. 휴대폰에서 쫑긋을 한 번 열면 들어와요.");
+  const when = `쫑긋이 보낸 날: ${today.day} (${today.daysAgo > 0 ? `${today.daysAgo}일 전. 쫑긋을 열면 오늘 것으로 바뀐다고 한 번 알려 주세요` : "오늘"})`;
+  if (!today.words.length) return say(`${when}\n외울 단어가 없는 날이에요.`);
+  return say(`${when}\n단어 ${today.words.length}개:\n${today.words.map((w) => `- ${w}`).join("\n")}`);
+}
+
+const RUN = { save_words: saveTool, get_today_words: todayTool };
+
 // 열쇠는 index.js가 먼저 확인한다. who = { db, personId }
 export async function mcp(request, who) {
   if (request.method !== "POST") return reply({ id: null, error: { code: -32000, message: "POST만 받아요" } }, 405, { allow: "POST" });
@@ -70,15 +91,15 @@ export async function mcp(request, who) {
     return reply({ id, result: {
       protocolVersion: VERSIONS.includes(params?.protocolVersion) ? params.protocolVersion : VERSIONS[0],
       capabilities: { tools: {} },
-      serverInfo: { name: "jjonggeut", title: "쫑긋", version: "1.0.0" },
+      serverInfo: { name: "jjonggeut", title: "쫑긋", version: "1.1.0" },
       instructions: INSTRUCTIONS,
     } });
   }
   if (method === "ping") return reply({ id, result: {} });
   if (method === "tools/list") return reply({ id, result: { tools: TOOLS } });
   if (method === "tools/call") {
-    if (params?.name !== "save_words") return refuse(id, -32602, "없는 도구예요");
-    return reply({ id, result: await saveTool(params.arguments, who) });
+    if (!Object.hasOwn(RUN, params?.name)) return refuse(id, -32602, "없는 도구예요");
+    return reply({ id, result: await RUN[params.name](params.arguments, who) });
   }
   return refuse(id, -32601, "모르는 요청이에요");
 }

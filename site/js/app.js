@@ -139,7 +139,8 @@ function progressRing(done, goal, size, labeled = false) {
 
 // 다른 화면으로 가는 줄 (버튼 줄에 섞지 않는다: 디자인 규칙 1-5)
 function linkRow(href, iconName, title, desc) {
-  return h("a", { class: "link-row", href },
+  const away = href.startsWith("https:") && { target: "_blank", rel: "noopener noreferrer" };      // 바깥 주소는 새 창으로: 쫑긋이 그대로 남게
+  return h("a", { class: "link-row", href, ...away },
     h("span", { class: "link-row-icon" }, icon(iconName)),
     h("span", { class: "link-row-text" }, h("b", {}, title), h("small", {}, desc)),
     icon("chevron"));
@@ -338,6 +339,7 @@ function renderHome() {
     h("nav", { class: "link-list" },
       linkRow("#/review", "cards", t("home.review"),
         due > 0 ? t("home.review.desc", { n: due }) : t("home.review.none", { n: Review.getCards().length })),
+      talkRow(),
       linkRow("#/words", "plus", t("mywords.title"), t("home.words.desc")),
       linkRow("#/progress", "chart", t("home.progress"), t("home.progress.desc"))),
     // 대화 듣기는 접어 둔다 (AC-60). 없애지는 않는다: 단어만으로는 문장 듣기가 늘기 어렵다
@@ -627,7 +629,7 @@ function inAppNotice() {
 /* ---------- 시작 ---------- */
 applyTheme(Review.getSettings().theme);   // 문구를 받기 전에 먼저 색을 입혀 깜빡임을 줄인다
 const getJSON = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); });
-Promise.all([getJSON("i18n/ko.json?v=2026122103"), getJSON("data/contents.json?v=2026111222")])
+Promise.all([getJSON("i18n/ko.json?v=2026122104"), getJSON("data/contents.json?v=2026111222")])
   .then(([text, data]) => {
     state.text = text;
     state.contents = data.contents ?? [];

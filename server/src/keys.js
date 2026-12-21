@@ -67,6 +67,6 @@ export async function pair(db, text, now = Date.now()) {
 
 // 연결 끊기: 그 사람의 단어, 번호, 열쇠를 모두 지운다 (AC-48)
 export const forget = (db, personId) => db.batch([
-  ...["inbox", "codes", "keys"].map((table) => db.prepare(`DELETE FROM ${table} WHERE person_id = ?`).bind(personId)),
+  ...["inbox", "today", "codes", "keys"].map((table) => db.prepare(`DELETE FROM ${table} WHERE person_id = ?`).bind(personId)),
   db.prepare("DELETE FROM people WHERE id = ?").bind(personId),
 ]);

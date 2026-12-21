@@ -54,7 +54,7 @@ if (what === "new") {
     ask.close();
     if (answer.trim() !== "지우기") { console.log("지우지 않았어요."); process.exit(0); }
   }
-  sql("DELETE FROM inbox; DELETE FROM codes; DELETE FROM keys; DELETE FROM people", where);
+  sql("DELETE FROM inbox; DELETE FROM today; DELETE FROM codes; DELETE FROM keys; DELETE FROM people", where);
   console.log("모두 지웠어요. D1 복구 기능에는 7일 동안 남아요.");
 } else {
   throw new Error("new, rotate, pair, forget 가운데 하나를 적어 주세요");
