@@ -1,16 +1,18 @@
 /* =========================================================
-   쫑긋: 클로드 연결 (2026-12-21, docs/requirements.md AC-37~42, AC-45~48, AC-50)
+   쫑긋: 클로드 연결 (2026-12-21, docs/requirements.md AC-37~43, AC-45~50)
    클로드와 대화하다 저장한 단어를 우편함 서버에서 받아 이 기기에 담는다.
    위쪽 Link는 화면 없는 규칙(Node.js로 시험), 아래쪽은 화면이다.
-   서버로 보내는 것은 열쇠, 연결 번호, 받은 단어의 번호뿐이다. 단어, 예문, 복습 기록은 보내지 않는다.
+   서버로 보내는 것은 열쇠, 연결 번호, 받은 단어의 번호, 오늘 볼 단어의 글자(최대 20개)뿐이다.
+   뜻, 예문, 복습 기록은 보내지 않는다.
 
-   jg:link = { key, since }   연결됨. 백업에 열쇠가 들어가지 않게 jg:v1: 앞머리를 쓰지 않는다
+   jg:link = { key, since, sent? }   연결됨. sent는 마지막으로 보낸 날짜와 오늘 단어. 백업에 열쇠가 들어가지 않게 jg:v1: 앞머리를 쓰지 않는다
              { cut: true }    서버가 열쇠를 받지 않았다. 다시 이어야 한다
    ========================================================= */
 
 const Link = ((Review, Words) => {
   const NAME = "jg:link";
   const WAIT_MS = 10_000;
+  const TODAY_MAX = 20;                                 // 서버도 이보다 많으면 받지 않는다 (AS-24)
   // 이 컴퓨터에서 시험할 때는 이 컴퓨터의 서버를 쓴다
   const local = ["127.0.0.1", "localhost"].includes(globalThis.location?.hostname);
   const SERVER = local ? "http://127.0.0.1:8787" : "https://jjonggeut-inbox.jjong-4827.workers.dev";
@@ -98,6 +100,21 @@ const Link = ((Review, Words) => {
   let busy = null;                                      // 두 번 겹쳐 받지 않게
   const receive = (expressions) => (busy ??= take(expressions).finally(() => { busy = null; }));
 
+  // 오늘 볼 단어를 서버에 알려 둔다 (AC-43). 날짜와 단어가 지난번과 같으면 보내지 않는다. 보냈으면 true
+  // 못 닿으면 조용히 넘어간다. sent가 그대로라 다음에 홈을 열 때 다시 보낸다
+  async function sendToday(words) {
+    const { key, sent } = read();
+    if (!key) return false;
+    const list = words.slice(0, TODAY_MAX);
+    const now = [Review.today(), ...list].join("|");
+    if (now === sent) return false;
+    const { status } = await ask("PUT", "/api/today", { key, body: { words: list } });
+    const link = read();
+    if (status !== 200 || link.key !== key) return false;       // 보내는 사이에 연결을 끊었으면 되살리지 않는다
+    write({ ...link, sent: now });
+    return true;
+  }
+
   // 연결 끊기 (AC-48). 서버에서 지운 것을 확인한 뒤에만 기기의 열쇠를 지운다. true면 끊김
   async function disconnect() {
     const { key } = read();
@@ -107,7 +124,7 @@ const Link = ((Review, Words) => {
     return true;
   }
 
-  return { isOn, isCut, since, clear, pair, receive, disconnect, useStore, useFetch };
+  return { isOn, isCut, since, clear, pair, receive, sendToday, disconnect, useStore, useFetch };
 })(typeof module !== "undefined" ? require("./review.js") : Review, typeof module !== "undefined" ? require("./words.js") : Words);
 
 if (typeof module !== "undefined") module.exports = Link;
@@ -124,13 +141,22 @@ async function checkInbox(again = false) {
   if (!again && Date.now() - linkView.checkedAt < CHECK_EVERY_MS) return;
   linkView.checkedAt = Date.now();
   const got = await Link.receive(allExpressions());
-  if (!got.words.length && got.state !== "full" && got.state !== "cut") return;     // 새것이 없거나 못 닿으면 조용히 (AC-42)
-  linkView.news = { state: got.state, words: [...new Set([...(linkView.news?.words ?? []), ...got.words])] };
-  if (homeShown()) renderHome();
+  if (got.words.length || got.state === "full" || got.state === "cut") {            // 새것이 없거나 못 닿으면 조용히 (AC-42)
+    linkView.news = { state: got.state, words: [...new Set([...(linkView.news?.words ?? []), ...got.words])] };
+    if (homeShown()) renderHome();
+  }
+  if (got.state === "ok" || got.state === "full") await Link.sendToday(todayWords());
 }
 if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") checkInbox(true);     // 클로드에서 저장하고 돌아왔을 때
 });
+
+// 홈의 '클로드와 대화하기' 줄 (AC-49). 연결하지 않았으면 클로드가 오늘 단어를 모르므로 연결 화면으로 보낸다
+// 휴대폰 앱에서 새 대화를 여는 주소는 클로드 문서에 없다. 앱이 안 열려도 웹으로는 열리는 주소를 쓴다 (2026-12-21 확인)
+function talkRow() {
+  if (!Link.isOn()) return linkRow("#/link", "both", t("talk.title"), t("talk.off"));
+  return linkRow("https://claude.ai/new", "both", t("talk.title"), t("talk.on"));
+}
 
 // 홈의 알림 (AC-38). 큰 버튼 아래에 둔다: 위에 끼어들면 누르려던 버튼이 밀린다
 function linkNews() {
@@ -164,6 +190,7 @@ function renderLink() {
     linkView.checkedAt = Date.now();
     const got = await Link.receive(allExpressions());
     if (location.hash === "#/link") drawLinked(got);
+    if (got.state === "ok" || got.state === "full") await Link.sendToday(todayWords());
   } },
     h("label", { for: "link-code" }, h("b", {}, t("link.code"))),
     h("p", { class: "muted small" }, t("link.code.desc")),
@@ -174,7 +201,7 @@ function renderLink() {
     h("p", {}, t("link.desc")),
     h("section", { class: "card" },
       h("h3", {}, t("link.where")),
-      h("ul", { class: "tips" }, ["1", "2", "3", "4"].map((n) => h("li", {}, t(`link.where.${n}`))))),
+      h("ul", { class: "tips" }, ["1", "2", "3", "4", "5"].map((n) => h("li", {}, t(`link.where.${n}`))))),
     form,
     h("details", { class: "card words-help" },
       h("summary", {}, t("link.keep")),

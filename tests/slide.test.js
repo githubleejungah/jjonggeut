@@ -232,12 +232,28 @@ test("문장 묶음의 결과: 나왔으면 다음 간격, 안 나왔으면 1일
   assert.equal(Review.bundlesToday(), 1);
 });
 
-// 새 단어를 고르는 wordPool은 화면 파일에 있어, 그 함수만 꺼내 가짜 콘텐츠로 돌린다
-const wordPool = () => {
+// 단어를 고르는 함수는 화면 파일에 있어, 그 함수만 꺼내 가짜 콘텐츠로 돌린다
+const fromScreen = (...names) => {
   const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../site/js/commute.js"), "utf8");
-  const body = src.match(/^function wordPool\(\) \{[\s\S]*?^\}/m)[0];
-  return new Function("Review", "itemOf", "sortedContents", `${body}; return wordPool();`)(Review, () => ({}), () => [{ id: "c", expressions: Array(6).fill({}) }]);
+  const body = names.map((n) => src.match(new RegExp(`^function ${n}\\(\\) \\{[\\s\\S]*?^\\}`, "m"))[0]).join("\n");
+  return new Function("Review", "Slide", "itemOf", "sortedContents", `${body}; return ${names[0]}();`)(Review, Slide,
+    (id) => (id === "w:" ? null : { text: `글자 ${id}` }), () => [{ id: "c", expressions: Array(6).fill({}) }]);
 };
+const wordPool = () => fromScreen("wordPool");
+const todayWords = () => fromScreen("todayWords", "wordPool").map((s) => s.replace("글자 ", ""));
+
+test("AC-43: 클로드에 알릴 오늘 단어는 오늘 떠올린 것과 남은 복습. 둘 다 없으면 새 단어 한 묶음", () => {
+  fresh();
+  Review.setSettings({ slide_size: 5 });
+  assert.deepEqual(todayWords(), ["c:0", "c:1", "c:2", "c:3", "c:4"]);
+  at("c:0", 1); at("c:1", 1);
+  Review.save("today", { ...Review.getToday(), seen: [] });
+  assert.deepEqual(todayWords().sort(), ["c:0", "c:1"]);
+  Review.record("c:1", { confidence: "sure", correct: true });
+  assert.deepEqual(todayWords(), ["c:1", "c:0"]);
+  Review.save("today", { ...Review.getToday(), seen: ["w:", "c:1"] });       // 지운 단어의 자리 표시는 뺀다
+  assert.deepEqual(todayWords(), ["c:1", "c:0"]);
+});
 
 test("AC-59: 내 단어만 외우기를 켜면 안 외운 기본 표현만 빠지고, 외운 것은 복습과 하루 목표에 남는다", () => {
   fresh();

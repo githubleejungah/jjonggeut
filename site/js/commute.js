@@ -87,6 +87,14 @@ function wordsToday() {
   return { done, total: Math.max(total, done, 1), due: due.length, fresh: Math.min(size, fresh.length) };
 }
 
+// 클로드에 알려 줄 오늘 단어의 글자 (AC-43): 오늘 떠올린 단어 + 남은 복습. 둘 다 없으면 새 단어 한 묶음
+function todayWords() {
+  const { due, fresh } = wordPool();
+  const today = [...Review.getToday().seen, ...due];
+  const ids = today.length ? today : fresh.slice(0, Slide.clampSize(Review.getSettings().slide_size));
+  return [...new Set(ids.map((id) => itemOf(id)?.text).filter(Boolean))];
+}
+
 /* ---------- 화면 켜 두기 (Wake Lock API) ---------- */
 // 화면이 꺼지면 브라우저가 읽기를 멈춘다. 도는 동안에만 켜 두고, 거절되면 화면에 알린다 (AC-10, AC-11)
 async function keepScreenOn(on) {

@@ -13,6 +13,13 @@ const FIELDS = [
 
 // 줄바꿈과 보이지 않는 글자를 빈칸으로 바꾸고 하나로 줄인다
 const tidy = (s) => (typeof s === "string" ? s : "").normalize("NFC").replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim();
+const WORD_MAX = FIELDS[0].max;
+const hasEnglish = (word) => /[A-Za-z]/.test(word);
+// 단어 글자 하나만 볼 때 (오늘 단어). 담을 수 없는 것이면 null
+export function wordOf(text) {
+  const word = tidy(text);
+  return hasEnglish(word) && word.length <= WORD_MAX ? word : null;
+}
 // 쫑긋의 Review.normalizeWord와 같은 규칙: 같은 단어인지 볼 때만 쓴다
 const keyOf = (word) => word.replace(/[\u2018\u2019]/g, "'").toLowerCase();
 
@@ -22,7 +29,7 @@ export function check(item) {
     if (f.must && !row[f.name]) return [`${f.label} 칸이 비었음`];
     return row[f.name].length > f.max ? [`${f.label} 칸이 ${f.max}자를 넘음`] : [];
   });
-  if (row.word && !/[A-Za-z]/.test(row.word)) problems.push("단어 칸에 영어가 없음");
+  if (row.word && !hasEnglish(row.word)) problems.push("단어 칸에 영어가 없음");
   return { row, problems };
 }
 
@@ -58,8 +65,9 @@ export async function received(db, personId, ids) {
   return true;
 }
 
-// 30일 동안 받아 가지 않은 단어(AC-40)와 때가 지난 연결 번호를 지운다
+// 30일 동안 받아 가지 않은 단어(AC-40), 30일 동안 안 바뀐 오늘 단어, 때가 지난 연결 번호를 지운다
 export const purge = (db, now = Date.now()) => db.batch([
   db.prepare("DELETE FROM inbox WHERE created_at < ?").bind(now - KEEP_MS),
+  db.prepare("DELETE FROM today WHERE sent_at < ?").bind(now - KEEP_MS),
   db.prepare("DELETE FROM codes WHERE expires_at < ?").bind(now),
 ]);
