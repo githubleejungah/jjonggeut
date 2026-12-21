@@ -1,0 +1,202 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import worker from "../src/index.js";
+import { KEEP_MS, MAX_IN_BOX, saveWords } from "../src/inbox.js";
+import { addPerson, call, connect, fakeD1, rows, URL_MCP } from "./helper.js";
+
+const PACKED = { word: "packed", ipa: "/pækt/", ko: "꽉 찬", en: "The subway is packed today.", en_ko: "오늘 지하철이 꽉 찼어요." };
+const save = (client, words) => client.callTool({ name: "save_words", arguments: { words } });
+const textOf = (r) => r.content.map((c) => c.text).join("\n");
+const rpc = (key, body) => ({ method: "POST", body: JSON.stringify(body),
+  headers: { authorization: `Bearer ${key}`, "content-type": "application/json", accept: "application/json, text/event-stream" } });
+const LIST = { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} };
+
+test("AC-35: 클로드가 저장하면 다섯 칸이 우편함에 담긴다", async () => {
+  const db = fakeD1(); const me = await addPerson(db);
+  const client = await connect(db, me.key);
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.map((t) => t.name), ["save_words"]);
+  assert.deepEqual(tools[0].inputSchema.properties.words.items.required.sort(), ["ko", "word"]);
+  const r = await save(client, [PACKED]);
+  assert.match(textOf(r), /1개 저장함: packed/);
+  const [row] = rows(db);
+  assert.deepEqual({ word: row.word, ipa: row.ipa, ko: row.ko, en: row.en, en_ko: row.en_ko }, PACKED);
+  assert.equal(row.person_id, me.id);
+});
+
+test("2025년 방식으로 말하는 클라이언트도 된다", async () => {
+  const db = fakeD1(); const me = await addPerson(db);
+  for (const v of ["2025-03-26", "2025-06-18", "2025-11-25"]) {
+    const init = await call(db, rpc(me.key, { jsonrpc: "2.0", id: 1, method: "initialize",
+      params: { protocolVersion: v, capabilities: {}, clientInfo: { name: "c", version: "1" } } }));
+    assert.equal(init.status, 200, v);
+    assert.match(await init.text(), new RegExp(v));
+    const r = await call(db, rpc(me.key, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "save_words", arguments: { words: [PACKED] } } }));
+    assert.match(await r.text(), /1개 저장함/);
+  }
+});
+
+test("AC-36: 단어나 뜻이 빠진 것은 담지 않고 이유를 알려 준다. 나머지는 담는다", async () => {
+  const db = fakeD1(); const me = await addPerson(db);
+  const client = await connect(db, me.key);
+  const r = await save(client, [{ word: "late", ko: " " }, { word: "", ko: "뜻" }, { word: "한글", ko: "뜻" }, { word: "a".repeat(81), ko: "뜻" }, PACKED]);
+  assert.match(textOf(r), /late \(뜻 칸이 비었음\)/);
+  assert.match(textOf(r), /단어 칸이 비었음/);
+  assert.match(textOf(r), /영어가 없음/);
+  assert.match(textOf(r), /80자를 넘음/);
+  assert.deepEqual(rows(db).map((x) => x.word), ["packed"]);
+  const missing = await save(client, [{ word: "late" }]).catch((e) => ({ isError: true, content: [{ text: e.message }] }));
+  assert.equal(missing.isError, true);
+  assert.match(textOf(missing), /뜻 칸이 비었음/);
+  assert.equal(rows(db).length, 1);
+});
+
+test("AC-47: 열쇠가 없거나 틀리거나 쫑긋용이면 0건", async () => {
+  const db = fakeD1(); const me = await addPerson(db); const app = await addPerson(db, "app");
+  const body = { ...LIST, method: "tools/call", params: { name: "save_words", arguments: { words: [PACKED] } } };
+  const wrong = me.key.slice(0, -2) + (me.key.endsWith("AA") ? "BB" : "AA");
+  for (const key of ["", "x", wrong, app.key, `${me.key}x`, "jgc_' OR 1=1 --", me.key.toUpperCase()]) {
+    const r = await call(db, rpc(key, body));
+    assert.equal(r.status, 401, key);
+  }
+  assert.equal((await call(db, { method: "POST", body: "{}" })).status, 401);
+  assert.equal((await call(db, { ...rpc("", body) }, `${URL_MCP}?key=${me.key}&authorization=${me.key}`)).status, 401);   // 주소에 든 열쇠는 안 본다
+  assert.equal(rows(db).length, 0);
+});
+
+test("모양이 틀린 열쇠는 데이터베이스를 보지 않고 거절한다", async () => {
+  const db = fakeD1();
+  await call(db, rpc("garbage", LIST));
+  assert.equal(db.reads, 0);
+});
+
+test("열쇠를 Bearer 없이, 또는 x-api-key로 보내도 된다", async () => {
+  const db = fakeD1(); const me = await addPerson(db);
+  for (const name of ["authorization", "x-api-key"]) {
+    const init = rpc("", LIST); delete init.headers.authorization; init.headers[name] = me.key;
+    assert.equal((await call(db, init)).status, 200, name);
+  }
+});
+
+test("사람이 다르면 우편함도 다르다", async () => {
+  const db = fakeD1(); const a = await addPerson(db), b = await addPerson(db);
+  await save(await connect(db, a.key), [PACKED]);
+  await save(await connect(db, b.key), [{ ...PACKED, en: "B의 예문 packed" }]);
+  assert.deepEqual(rows(db).map((r) => r.person_id), [a.id, b.id]);
+  assert.equal(rows(db)[0].en, PACKED.en);
+});
+
+test("같은 단어가 다시 오면 한 줄만 두고 새 번호를 준다", async () => {
+  const db = fakeD1(); const me = await addPerson(db);
+  const client = await connect(db, me.key);
+  await save(client, [PACKED]); const old = rows(db)[0].id;
+  await save(client, [{ ...PACKED, word: " PACKED ", en: "A packed bus." }]);
+  assert.equal(rows(db).length, 1);
+  assert.equal(rows(db)[0].en, "A packed bus.");
+  assert.ok(rows(db)[0].id > old);
+  db.raw.prepare("DELETE FROM inbox WHERE id = ?").run(old);        // 늦게 온 '받았음'
+  assert.equal(rows(db).length, 1);
+});
+
+test("AC-51: 한 번에 20개, 우편함 500개, 요청 64KB를 넘으면 0건", async () => {
+  const db = fakeD1(); const me = await addPerson(db);
+  const client = await connect(db, me.key);
+  const many = (n, p = "w") => Array.from({ length: n }, (_, i) => ({ word: `${p}${i}`, ko: "뜻" }));
+  const over = await save(client, many(21)).catch(() => ({ isError: true }));
+  assert.equal(over.isError, true);
+  assert.equal(rows(db).length, 0);
+  for (let i = 0; i < MAX_IN_BOX / 20; i++) await saveWords(db, me.id, many(20, `p${i}x`));
+  assert.equal(rows(db).length, MAX_IN_BOX);
+  const full = await save(client, [PACKED]);
+  assert.equal(full.isError, true);
+  assert.match(textOf(full), /가득/);
+  assert.equal(rows(db).length, MAX_IN_BOX);
+  const big = await call(db, rpc(me.key, { ...LIST, params: { pad: "x".repeat(70 * 1024) } }));
+  assert.equal(big.status, 413);
+});
+
+test("SQL이나 HTML이 들어와도 글자로만 담긴다", async () => {
+  const db = fakeD1(); const me = await addPerson(db);
+  const evil = "a'); DROP TABLE inbox;--", html = "<img src=x onerror=alert(1)>";
+  await save(await connect(db, me.key), [{ word: evil, ko: html, en: "줄\n바꿈\u0000\u202e 글" }]);
+  const [row] = rows(db);
+  assert.equal(row.word, evil); assert.equal(row.ko, html); assert.equal(row.en, "줄 바꿈 글");
+});
+
+test("AC-40: 30일 지난 단어만 예약 작업이 지운다", async () => {
+  const db = fakeD1(); const me = await addPerson(db);
+  await saveWords(db, me.id, [{ word: "old", ko: "뜻" }], Date.now() - KEEP_MS - 1000);
+  await saveWords(db, me.id, [{ word: "new", ko: "뜻" }], Date.now() - KEEP_MS + 60_000);
+  await worker.scheduled({}, { DB: db });
+  assert.deepEqual(rows(db).map((r) => r.word), ["new"]);
+});
+
+test("AC-52: 잘된 때도, 잘못된 때도 작동 기록에 아무것도 남기지 않는다", async (t) => {
+  const seen = [];
+  for (const m of ["log", "info", "warn", "error", "debug"]) t.mock.method(console, m, (...a) => seen.push(a.join(" ")));
+  const db = fakeD1(); const me = await addPerson(db);
+  await save(await connect(db, me.key), [PACKED]);
+  await call(db, { ...rpc(me.key, {}), body: "{packed" });
+  await call(db, rpc("bad", LIST));
+  db.batch = async () => { throw new Error("packed 저장 실패"); };
+  const r = await save(await connect(db, me.key), [PACKED]).catch((e) => ({ content: [{ text: e.message }] }));
+  assert.doesNotMatch(textOf(r), /packed/);                          // 안쪽 오류 글을 밖으로 보내지 않는다
+  db.prepare = () => { throw new Error("db 비밀"); };
+  const broken = await call(db, rpc(me.key, LIST));
+  assert.equal(broken.status, 500);
+  assert.doesNotMatch(await broken.text(), /비밀/);
+  assert.deepEqual(seen, []);
+});
+
+test("설정: 작동 기록과 버전별 공개 주소가 꺼져 있다", () => {
+  const raw = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8").replace(/^\s*\/\/.*$/gm, "");
+  const c = JSON.parse(raw);
+  assert.equal(c.observability.enabled, false);
+  assert.equal(c.observability.logs.enabled, false);
+  assert.equal(c.preview_urls, false);
+  assert.equal(c.triggers.crons.length, 1);
+});
+
+test("정한 주소 말고는 없는 주소다", async () => {
+  for (const p of ["/", "/api", "/api/today", "/api/inbox/", "/.well-known/oauth-authorization-server"]) {
+    assert.equal((await call(fakeD1(), {}, `https://inbox.test${p}`)).status, 404);
+  }
+});
+
+test("새 약속(2026-07-28)으로 먼저 말을 거는 공식 클라이언트도 예전 약속으로 이어진다", async () => {
+  const db = fakeD1(); const me = await addPerson(db);
+  const client = await connect(db, me.key, { versionNegotiation: { mode: "auto" } });
+  await save(client, [PACKED]);
+  assert.equal(rows(db).length, 1);
+});
+
+test("모양이 이상한 요청에도 무너지지 않고, 아무것도 담지 않는다", async () => {
+  const db = fakeD1(); const me = await addPerson(db);
+  const status = async (body, extra = {}) => (await call(db, { ...rpc(me.key, {}), body, ...extra })).status;
+  assert.equal(await status("{"), 400);
+  assert.equal(await status("null"), 400);
+  assert.equal(await status("[]"), 400);
+  assert.equal(await status('{"jsonrpc":"2.0","method":"notifications/initialized"}'), 202);
+  const tool = async (args, name = "save_words") =>
+    (await (await call(db, rpc(me.key, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }))).json());
+  for (const a of [undefined, null, {}, { words: "packed" }, { words: [] }, { words: [null] }, { words: [{ word: { a: 1 }, ko: 5 }] }]) {
+    assert.equal((await tool(a)).result.isError, true, JSON.stringify(a));
+  }
+  assert.equal((await tool({}, "drop_all")).error.code, -32602);
+  for (const method of ["GET", "DELETE", "PUT"]) {
+    assert.equal((await call(db, { method, headers: { authorization: `Bearer ${me.key}` } })).status, 405);
+  }
+  // 크기를 속이고 나눠 보내도 64KB에서 끊는다
+  let sent = 0;
+  const endless = new ReadableStream({ pull(c) { sent += 1; if (sent > 100) c.close(); else c.enqueue(new Uint8Array(16 * 1024)); } });
+  assert.equal(await status(endless, { duplex: "half" }), 413);
+  assert.ok(sent < 10);
+  assert.equal(rows(db).length, 0);
+});
+
+test("암호화하지 않는 http로 오면 맞는 열쇠여도 받지 않는다", async () => {
+  const db = fakeD1(); const me = await addPerson(db);
+  assert.equal((await call(db, rpc(me.key, LIST), URL_MCP.replace("https", "http"))).status, 403);
+  assert.equal(db.reads, 0);
+});

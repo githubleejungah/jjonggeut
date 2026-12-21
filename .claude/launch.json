@@ -12,6 +12,12 @@
       "runtimeExecutable": "python",
       "runtimeArgs": ["-m", "http.server", "8011", "--bind", "0.0.0.0", "--directory", "site"],
       "port": 8011
+    },
+    {
+      "name": "inbox",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "server", "run", "dev"],
+      "port": 8787
     }
   ]
 }
