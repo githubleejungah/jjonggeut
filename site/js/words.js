@@ -49,7 +49,7 @@ const Words = ((Review) => {
       const expr = exprs.get(k);
       const mine = { mine: row.en || undefined, mine_ko: (row.en && row.en_ko) || undefined };
       return { ...row, state: "new", card: expr
-        ? { ...expr, ...mine }
+        ? { ...expr, own: true, ...mine }
         : { id: `w:${k}`, text: row.word, ipa: row.ipa || undefined, ko: row.ko, ...mine } };
     });
   }
@@ -61,14 +61,25 @@ const Words = ((Review) => {
     return { added, filled: filled.length };
   }
 
+  const safe = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");     // 정규식에서 뜻이 있는 글자를 그냥 글자로
   // 예문 속에서 단어를 찾는다 (끝이 바뀐 꼴까지: delay → delayed). 못 찾으면 null
+  // 똑같은 글자를 먼저 찾는다: art를 찾을 때 article이 앞에 있어도 art를 고르게
   function findIn(sentence, word) {
-    const parts = Review.normalizeWord(word).split(" ").map((w) =>
-      (w.length > 3 ? w.replace(/[ey]$/, "") : w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[A-Za-z']*");
-    return sentence.match(new RegExp(`\\b${parts.join("\\s+")}`, "i"))?.[0] ?? null;
+    const words = Review.normalizeWord(word).split(" ");
+    const find = (parts, end) => sentence.match(new RegExp(`\\b${parts.join("\\s+")}${end}`, "i"))?.[0];
+    return find(words.map(safe), "(?![A-Za-z'])")
+      ?? find(words.map((w) => safe(w.length > 3 ? w.replace(/[ey]$/, "") : w) + "[A-Za-z']*"), "") ?? null;
   }
 
-  return { parse, sort, save, findIn };
+  // 빈칸 문장. 같은 말이 여러 번 나오면 모두 가린다 (하나라도 남으면 답이 보인다)
+  // 다른 단어의 일부(article 속 art)는 건드리지 않는다
+  function blank(sentence, match) {
+    if (!match) return null;
+    const out = sentence.replace(new RegExp(`(^|[^A-Za-z])${safe(match)}(?![A-Za-z])`, "gi"), "$1____");
+    return out === sentence ? null : out;
+  }
+
+  return { parse, sort, save, findIn, blank };
 })(typeof module !== "undefined" ? require("./review.js") : Review);
 
 if (typeof module !== "undefined") module.exports = Words;

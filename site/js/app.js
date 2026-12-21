@@ -317,7 +317,7 @@ function renderHome() {
   renderTopbar(true);
   const interests = Review.getSettings().interests;
   const cur = currentContent();      // 이어 들을 대화. 큰 버튼은 단어에 주고 대화는 아래 줄로 (2026-12-20 결정)
-  const met = Review.goalMet(Review.getCards());
+  const met = Review.goalMet(Review.studyCards());
   const due = reviewDue();
   const words = wordsToday();
   app.replaceChildren(...[
@@ -337,12 +337,16 @@ function renderHome() {
     rabbitCard(),
     h("nav", { class: "link-list" },
       linkRow("#/review", "cards", t("home.review"),
-        due > 0 ? t("home.review.desc", { n: due }) : t("home.review.none", { n: Review.getCards().length })),
+        due > 0 ? t("home.review.desc", { n: due }) : t("home.review.none", { n: Review.studyCards().length })),
       linkRow("#/words", "plus", t("mywords.title"), t("home.words.desc")),
-      cur && linkRow(`#/loop/${cur.c.id}/${firstOpenScene(cur.c) + 1}`, "speaker", t("home.talk"),
-        t("home.scene", { title: cur.c.title_ko, k: firstOpenScene(cur.c) + 1, n: cur.c.scenes.length })),
-      linkRow("#/library", "book", t("home.library"), t("home.library.desc", { n: state.contents.length })),
       linkRow("#/progress", "chart", t("home.progress"), t("home.progress.desc"))),
+    // 대화 듣기는 접어 둔다 (AC-60). 없애지는 않는다: 단어만으로는 문장 듣기가 늘기 어렵다
+    h("details", { class: "home-more" },
+      h("summary", {}, t("home.more")),
+      h("nav", { class: "link-list" },
+        cur && linkRow(`#/loop/${cur.c.id}/${firstOpenScene(cur.c) + 1}`, "speaker", t("home.talk"),
+          t("home.scene", { title: cur.c.title_ko, k: firstOpenScene(cur.c) + 1, n: cur.c.scenes.length })),
+        linkRow("#/library", "book", t("home.library"), t("home.library.desc", { n: state.contents.length })))),
     interests.length > 0 && h("p", { class: "interest-line" },
       h("span", {}, t("home.interests", { list: interestNames(interests) })),
       h("a", { href: "#/interests" }, t("home.interests.change"))),
@@ -623,7 +627,7 @@ function inAppNotice() {
 /* ---------- 시작 ---------- */
 applyTheme(Review.getSettings().theme);   // 문구를 받기 전에 먼저 색을 입혀 깜빡임을 줄인다
 const getJSON = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); });
-Promise.all([getJSON("i18n/ko.json?v=2026122101"), getJSON("data/contents.json?v=2026111222")])
+Promise.all([getJSON("i18n/ko.json?v=2026122102"), getJSON("data/contents.json?v=2026111222")])
   .then(([text, data]) => {
     state.text = text;
     state.contents = data.contents ?? [];

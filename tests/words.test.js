@@ -130,3 +130,18 @@ test("예문 속 단어 찾기: 끝이 바뀐 꼴까지, 못 찾으면 null", ()
   assert.equal(Words.findIn("I gave out flyers.", "give out"), null);
   assert.equal(Words.findIn("Let's share (it).", "share (it)"), "share (it)");   // 괄호가 있어도 오류가 나지 않는다
 });
+
+test("똑같은 글자를 먼저 찾는다", () => {
+  assert.equal(Words.findIn("The article is about art.", "art"), "art");
+  assert.equal(Words.findIn("The later train is late.", "late"), "late");
+  assert.equal(Words.findIn("Late again!", "late"), "Late");
+});
+
+test("AC-57: 빈칸 문장. 여러 번 나오면 모두 가리고, 못 찾으면 만들지 않는다", () => {
+  assert.equal(Words.blank("My train was delayed.", "delayed"), "My train was ____.");
+  assert.equal(Words.blank("So packed, too packed.", "packed"), "So ____, too ____.");
+  assert.equal(Words.blank("I gave out flyers.", Words.findIn("I gave out flyers.", "give out")), null);
+  assert.equal(Words.blank("Hello.", undefined), null);
+  assert.equal(Words.blank("Packed again. It's packed!", "Packed"), "____ again. It's ____!");
+  assert.equal(Words.blank("The article is about art.", "art"), "The article is about ____.");
+});

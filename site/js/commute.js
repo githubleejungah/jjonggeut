@@ -37,7 +37,7 @@ function haltCommute() {
 function itemOf(id) {
   if (id.startsWith("w:")) {
     const card = Review.getCards().find((k) => k.id === id);
-    return card ? { id, text: card.text, ipa: card.ipa, meaning: card.ko, example: mineOf(card), card, personal: true } : null;
+    return card ? { id, text: card.text, ipa: card.ipa, meaning: card.ko, example: mineOf(card), sentence: mineOf(card), card, personal: true } : null;
   }
   const cut = id.lastIndexOf(":");
   const c = contentById(id.slice(0, cut));
@@ -45,26 +45,35 @@ function itemOf(id) {
   const e = c?.expressions?.[n];
   if (!e) return null;
   const mine = mineOf(Review.getCards().find((k) => k.id === id));
+  const s = c.sentences[e.sentence];          // 기본 표현은 표현 자리가 표시된 원래 문장으로 묻는다
   return { id, text: e.text, meaning: e.meaning_ko, example: mine ?? e.examples?.[0],
+    sentence: mine ?? (s && { en: s.en, ko: s.ko, match: e.match }),
     card: { id, content_id: c.id, expr: n, text: e.text } };
 }
 
-const mineOf = (card) => (card?.mine ? { en: card.mine, ko: card.mine_ko } : null);
+// personal: 내 예문은 기기 안 음성으로만 읽는다 (AC-20)
+const mineOf = (card) => (card?.mine ? { en: card.mine, ko: card.mine_ko, match: Words.findIn(card.mine, card.text), personal: true } : null);
+
+// 문장으로 물을 수 있는지: 예문의 뜻이나 빈칸 문장 가운데 하나는 있어야 한다
+const hasSentence = (id) => {
+  const s = itemOf(id)?.sentence;
+  return Boolean(s && (s.ko || Words.blank(s.en, s.match)));
+};
 
 // 지금 할 수 있는 단어: 차례가 된 복습(due)과 새 단어(fresh).
 // 새 단어는 붙여 넣은 것 먼저, 그다음 아직 카드가 없는 표현 (콘텐츠 고르기 화면의 순서)
 function wordPool() {
-  const cards = Review.getCards();
+  const cards = Review.studyCards();
   const due = Review.due(cards).map((k) => k.id).filter((id) => !Review.isUntried(id) && itemOf(id));
   const mine = cards.map((k) => k.id).filter((id) => Review.isUntried(id) && itemOf(id));
-  const exprs = sortedContents().flatMap((c) => (c.expressions ?? []).map((_, n) => `${c.id}:${n}`))
+  const exprs = Review.getSettings().mine_only ? [] : sortedContents().flatMap((c) => (c.expressions ?? []).map((_, n) => `${c.id}:${n}`))
     .filter((id) => !Review.get(id));
   return { due, fresh: [...mine, ...exprs] };
 }
 // 복습이 남아 있으면 복습 먼저, 다 끝났으면 새 단어
 function pickBundle() {
   const { due, fresh } = wordPool();
-  return Slide.choose(due, fresh);
+  return Slide.choose(due, fresh, undefined, hasSentence);
 }
 
 // 홈의 진행 링: 오늘 떠올린 단어 수 / 오늘 할 단어 수
@@ -149,8 +158,8 @@ async function runStep(token) {
       await phase(st.front, item, st.frontMs);
       if (!alive()) return;
       if (st.back) {
-        drawStep(st, item, "both", st.back);
-        await phase(st.back, item, st.backMs);
+        drawStep(st, item, st.back === "sentence" ? "sentence" : "both", st.back);
+        await phase(st.back, item, st.backMs, st.readExample);
         if (!alive()) return;
       }
     }
@@ -159,12 +168,20 @@ async function runStep(token) {
 }
 
 // 정한 시간과 읽기가 둘 다 끝나면 넘어간다. 소리를 꺼도 같은 시간표다 (AC-09)
-function phase(side, item, ms) {
+function phase(side, item, ms, readExample = false) {
   const timer = new Promise((done) => { commuteView.timer = setTimeout(done, ms); });
   if (!speech.supported || !Review.getSettings().slide_sound) return timer;
   const word = { text: Slide.sayEn(item.text), lang: "en-US", local: item.personal };
   const meaning = { text: Slide.sayKo(item.meaning), lang: "ko-KR", local: item.personal };
-  const parts = side === "word" ? [word] : side === "meaning" ? [meaning] : [word, { pause: 400 }, meaning];
+  const s = item.sentence;
+  const parts = {
+    word: [word],
+    meaning: [meaning],
+    both: [word, { pause: 400 }, meaning],
+    cloze: s && [s.ko ? { text: s.ko, lang: "ko-KR", local: s.personal } : meaning],
+    sentence: s && [{ text: s.en, lang: "en-US", local: s.personal }],
+  }[side] ?? [word];
+  if (readExample && item.example) parts.push({ pause: 400 }, { text: item.example.en, lang: "en-US", local: item.example.personal });
   const voice = new Promise((done) => {
     commuteView.skipVoice = done;
     speech.start("commute", parts, done);
@@ -192,13 +209,27 @@ function soundButton() {
   return btn;
 }
 
-// side: 지금 보이는 면(word / meaning / both), revealed: 방금 나온 면
+// 문장으로 물을 때의 면. 예문 뜻과 문장의 자리는 답이 나와도 그대로 둔다
+function sentenceFace(item, solved) {
+  const s = item.sentence;
+  if (!s) return h("div", { class: "slide-face" }, h("p", { class: "slide-meaning" }, item.meaning), solved && h("p", { class: "slide-word", lang: "en" }, item.text));
+  const blank = Words.blank(s.en, s.match);
+  return h("div", { class: "slide-face" },
+    h("p", { class: "slide-meaning" }, s.ko || item.meaning),
+    h("p", { class: "slide-sentence", lang: "en" }, solved ? (s.match ? markText(s.en, s.match) : s.en)
+      : blank ?? h("span", { class: "slide-blank" }, "?")),
+    h("div", { class: `slide-example${solved ? "" : " slide-hidden"}`, "aria-hidden": !solved && "true" },
+      h("p", { lang: "en" }, h("b", {}, item.text), " ", item.ipa && h("span", { class: "muted small" }, item.ipa)),
+      h("p", { class: "muted small" }, item.meaning)));
+}
+
+// side: 지금 보이는 면(word / meaning / both / cloze / sentence), revealed: 방금 나온 면
 function drawStep(st, item, side, revealed = null) {
   const showWord = side !== "meaning", showMeaning = side !== "word";
-  const ask = revealed ? "slide.ask.check" : side === "both" ? "slide.ask.both" : side === "word" ? "slide.ask.word" : "slide.ask.meaning";
+  const ask = revealed ? "slide.ask.check" : { both: "slide.ask.both", word: "slide.ask.word", cloze: "slide.ask.cloze" }[side] ?? "slide.ask.meaning";
   fill(commuteView.box,
     slideHead(st),
-    h("div", { class: "slide-face" },
+    side === "cloze" || side === "sentence" ? sentenceFace(item, side === "sentence") : h("div", { class: "slide-face" },
       h("p", { class: "slide-word", lang: "en" }, showWord ? item.text : h("span", { class: "slide-blank" }, "?")),
       side === "both" && item.ipa && h("p", { class: "muted" }, item.ipa),
       h("p", { class: "slide-meaning" }, showMeaning ? item.meaning : h("span", { class: "slide-blank" }, "?")),
@@ -214,7 +245,7 @@ function drawStep(st, item, side, revealed = null) {
 }
 
 // 붙여 넣은 단어인데 기기 안 음성이 없으면 글자로만 보인다고 알린다
-const silentNote = (item) => item.personal && Review.getSettings().slide_sound
+const silentNote = (item) => (item.personal || item.sentence?.personal) && Review.getSettings().slide_sound
   && !(speech.voiceFor("en-US", true) && speech.voiceFor("ko-KR", true))
   && h("p", { class: "warn-line small" }, t("slide.nolocal"));
 
@@ -229,7 +260,7 @@ function drawPaused() {
   const item = st && itemOf(st.id);
   commuteView.box.replaceChildren(
     slideHead(st),
-    h("div", { class: "slide-face" },
+    st.front === "cloze" && item ? sentenceFace(item, false) : h("div", { class: "slide-face" },
       item && h("p", { class: st.front === "meaning" ? "slide-meaning" : "slide-word", lang: st.front === "meaning" ? "ko" : "en" },
         st.front === "meaning" ? item.meaning : item.text)),
     h("p", { class: "slide-ask" }, t("slide.paused")),
@@ -244,9 +275,11 @@ function drawPaused() {
 }
 
 function drawEmpty() {
+  const mineOnly = Review.getSettings().mine_only;
   commuteView.box.replaceChildren(
-    h("p", {}, t("slide.empty")),
-    h("a", { class: "btn primary wide", href: "#/library" }, t("home.library")));
+    h("p", {}, t(mineOnly ? "slide.empty.mine" : "slide.empty")),
+    mineOnly ? h("a", { class: "btn primary wide", href: "#/words" }, t("mywords.title"))
+      : h("a", { class: "btn primary wide", href: "#/library" }, t("home.library")));
 }
 
 // 묶음이 끝났다: 단어마다 '나왔다 / 안 나왔다' (AC-13). 누르지 않고 떠나면 홈에서 다시 보여 준다 (AC-15)
@@ -258,7 +291,8 @@ function drawResults() {
 
 // 결과를 안 누른 단어 목록. 이동 중 화면과 홈이 함께 쓴다. 모두 누르면 마침 화면으로
 function resultList() {
-  const rows = Slide.pending().map((p) => itemOf(p.id)).filter(Boolean);
+  const waiting = Slide.pending();
+  const rows = waiting.map((p) => itemOf(p.id)).filter(Boolean);
   let left = rows.length;
   let bundle = false;          // 이번에 누른 것으로 한 묶음이 끝났는지
   const row = (item) => {
@@ -275,13 +309,15 @@ function resultList() {
         } }, t(ok ? "slide.yes" : "slide.no"))));
     return h("li", {}, h("div", { class: "result-word" }, h("b", { lang: "en" }, item.text), h("span", { class: "muted small" }, item.meaning)), buttons);
   };
-  return h("div", {}, h("h3", {}, t("slide.result.ask")), h("ul", { class: "result-list" }, rows.map(row)));
+  return h("div", {}, h("h3", {}, t("slide.result.ask")),
+    waiting.some((p) => p.kind === "sentence") && h("p", { class: "muted small" }, t("slide.result.sentence")),
+    h("ul", { class: "result-list" }, rows.map(row)));
 }
 
 // 마침 화면: 한 묶음을 마치면 토끼가 간식을 먹고(AC-34), 하루 목표를 처음 이루면 축하한다
 function renderBundleDone(n, bundle) {
   renderTopbar(false);
-  const met = Review.goalMet(Review.getCards());
+  const met = Review.goalMet(Review.studyCards());
   const firstGoal = met && Review.getSettings().celebrated_on !== Review.today();
   if (firstGoal) Review.setSettings({ celebrated_on: Review.today() });
   rabbitNext = bundle;
@@ -320,5 +356,13 @@ function slideSettings() {
   return h("section", { class: "card" },
     h("h3", {}, t("slide.title")),
     h("p", { class: "rate-row" }, h("label", { for: "slide-size" }, t("slide.size")), size),
-    h("p", { class: "muted small" }, t("slide.size.desc")));
+    h("p", { class: "muted small" }, t("slide.size.desc")),
+    h("label", { class: "check-line" },
+      h("input", { type: "checkbox", checked: Review.getSettings().mine_only && "checked",
+        onchange: (ev) => {
+          Review.setSettings({ mine_only: ev.currentTarget.checked });
+          const mine = new Set(Review.studyCards().map((c) => c.id));      // 멈춰 둔 묶음에 기본 표현이 있으면 그 묶음은 버린다
+          if (ev.currentTarget.checked && Slide.session()?.ids.some((id) => !mine.has(id))) Slide.abandon();
+        } }),
+      h("span", {}, h("b", {}, t("slide.mine")), h("br"), h("span", { class: "muted small" }, t("slide.mine.desc")))));
 }
