@@ -27,3 +27,7 @@ Thumbs.db
 
 # 화면 시험 도구가 만드는 스크린샷·기록
 .playwright-mcp/
+
+# 우편함 서버: 이 컴퓨터에서 시험할 때 생기는 데이터와 비밀 값
+.wrangler/
+.dev.vars*

@@ -86,9 +86,9 @@ with_emoji = [str(p.relative_to(ROOT)) for p in SITE.rglob("*")
 check("이모지 없음", not with_emoji, ", ".join(with_emoji))
 
 # 7. 비밀 값
-secret = re.compile(r"(sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY)")
+secret = re.compile(r"(sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|jg[ca]_[A-Za-z0-9_-]{43}|-----BEGIN [A-Z ]*PRIVATE KEY)")
 leaked = [str(p.relative_to(ROOT)) for p in ROOT.rglob("*")
-          if p.is_file() and ".git" not in p.parts and p.suffix in {".js", ".json", ".html", ".css", ".py", ".md", ".yml"}
+          if not {".git", "node_modules", ".wrangler"} & set(p.parts) and p.is_file() and p.suffix in {".js", ".mjs", ".json", ".jsonc", ".sql", ".html", ".css", ".py", ".md", ".yml"}
           and secret.search(p.read_text(encoding="utf-8", errors="ignore"))]
 check("비밀 값 없음", not leaked, ", ".join(leaked))
 

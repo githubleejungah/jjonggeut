@@ -374,10 +374,11 @@ const Review = (() => {
     const have = new Set(cards.map((c) => c.id));
     const fresh = list.filter((c) => !have.has(c.id) && have.add(c.id));
     const now = today();
-    write("cards", [...cards, ...fresh.map((c) => ({ ...c, added_at: now }))]);
+    // 복습 기록을 먼저 쓴다: 저장 공간이 모자라 중간에 멈춰도, 복습 날짜 없는 카드가 생기지 않는다
     for (const c of fresh) {
       write(`review:${c.id}`, { box: 1, status: "unknown", last_at: now, next_review_at: addDays(now, intervalFor(1)), lapses: 0, history: [] });
     }
+    write("cards", [...cards, ...fresh.map((c) => ({ ...c, added_at: now }))]);
     return fresh.length;
   }
   const isUntried = (id) => get(id)?.history.length === 0;

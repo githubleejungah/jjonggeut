@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "jjonggeut-inbox",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  // 버전마다 생기는 공개 주소는 쓰지 않는다
+  "preview_urls": false,
+  // 작동 기록에 단어가 남지 않게 끈다 (AC-52). 새 서버는 기본이 켜짐이라 꼭 적어 둔다
+  "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false } },
+  // 하루 한 번, 한국 시간 새벽 4시 10분에 30일 지난 단어를 지운다 (AC-40)
+  "triggers": { "crons": ["10 19 * * *"] },
+  // database_id는 npm run setup이 채운다. 비밀 값은 아니다
+  "d1_databases": [
+    { "binding": "DB", "database_name": "jjonggeut-inbox", "database_id": "5d59fe87-68f4-4314-8a5d-f0fe5d897973", "migrations_dir": "migrations" }
+  ]
+}

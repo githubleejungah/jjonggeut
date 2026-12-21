@@ -84,9 +84,10 @@ function renderWords() {
     placeholder: t("mywords.placeholder") });
   const preview = h("div", { "aria-live": "polite" });
   const show = () => drawPreview(input, preview);
-  app.replaceChildren(
+  fill(app,
     h("h2", {}, t("mywords.title")),
     h("p", {}, t("mywords.desc")),
+    !Link.isOn() && h("nav", { class: "link-list" }, linkRow("#/link", "both", t("link.title"), t("link.row.off"))),
     h("section", { class: "card" },
       h("label", { for: "words-input" }, h("b", {}, t("mywords.label"))),
       h("p", { class: "muted small words-format" }, t("mywords.format")),

@@ -10,6 +10,7 @@
      #/done/<id>          마침·축하 (loop.js)
      #/commute            이동 중 슬라이드 (commute.js)
      #/words              내 단어 넣기 (words.js)
+     #/link               클로드 연결 (link.js)
      #/progress           내 기록 (6단계)
      #/about              정보 · 소리 확인 · 기록 백업
    ========================================================= */
@@ -332,6 +333,7 @@ function renderHome() {
           met && h("p", { class: "goal-line" }, icon("check"), t("home.goal.met")))),
       h("button", { class: "btn primary", type: "button", onclick: openCommute },
         ...withIcon("walk", t(Slide.session() ? "home.commute.resume" : "home.commute")))),
+    linkNews(),
     rabbitCard(),
     h("nav", { class: "link-list" },
       linkRow("#/review", "cards", t("home.review"),
@@ -347,6 +349,7 @@ function renderHome() {
     // 정보 화면은 필요한 사람만 찾아 들어가도록 맨 아래 작은 링크로 둔다
     h("p", { class: "footer" }, h("a", { href: "#/about" }, t("home.about"))),
   ].filter(Boolean));
+  checkInbox();       // 화면을 다 그린 뒤 뒤에서. 연결하지 않았으면 아무것도 하지 않는다
 }
 
 // 오늘의 계절·기념일 (꾸미기를 끈 사람은 null). 날짜는 앱의 하루 경계(새벽 4시)를 따른다
@@ -537,7 +540,8 @@ function renderAbout() {
     h("nav", { class: "link-list" }, linkRow("#/story", "speaker", t("story.again"), t("story.again.desc"))),
     h("nav", { class: "link-list" },
       linkRow("#/interests", "plus", t("interest.title"),
-        interests.length ? interestNames(interests) : t("interest.none"))),
+        interests.length ? interestNames(interests) : t("interest.none")),
+      linkRow("#/link", "both", t("link.title"), t(Link.isOn() ? "link.row.on" : "link.row.off"))),
     backupSection(),
     h("section", { class: "card" },
       h("h3", {}, t("about.sources")),
@@ -578,6 +582,7 @@ function route() {
   speech.onSentence = null;
   const hash = location.hash || "#/";
   const [, page, id, scene, step] = hash.split("/");
+  if (page) linkView.news = null;      // 홈을 떠나면 '새 단어' 알림은 본 것으로 친다
   // 루프 화면 안에서 단계만 바꿀 때는 원음 플레이어를 그대로 둔다 (같은 파일을 다시 받지 않게)
   if (!(page === "loop" && id === loopView.contentId)) cleanupLoop();
   cleanupCommute();
@@ -591,6 +596,7 @@ function route() {
   else if (hash === "#/review") renderReview();
   else if (hash === "#/commute") renderCommute();
   else if (hash === "#/words") renderWords();
+  else if (hash === "#/link") renderLink();
   else if (hash === "#/story") renderWelcome(1, true);
   else if (hash === "#/interests") renderInterests();
   else if (page === "library") renderLibrary();
@@ -617,7 +623,7 @@ function inAppNotice() {
 /* ---------- 시작 ---------- */
 applyTheme(Review.getSettings().theme);   // 문구를 받기 전에 먼저 색을 입혀 깜빡임을 줄인다
 const getJSON = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); });
-Promise.all([getJSON("i18n/ko.json?v=2026122003"), getJSON("data/contents.json?v=2026111222")])
+Promise.all([getJSON("i18n/ko.json?v=2026122101"), getJSON("data/contents.json?v=2026111222")])
   .then(([text, data]) => {
     state.text = text;
     state.contents = data.contents ?? [];
