@@ -629,7 +629,13 @@ function inAppNotice() {
 /* ---------- 시작 ---------- */
 applyTheme(Review.getSettings().theme);   // 문구를 받기 전에 먼저 색을 입혀 깜빡임을 줄인다
 const getJSON = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); });
-Promise.all([getJSON("i18n/ko.json?v=2026122104"), getJSON("data/contents.json?v=2026111222")])
+// 이 파일 뒤에 오는 화면 파일(cards, loop, commute)까지 다 읽힌 뒤에 그린다.
+// 기다리지 않으면 문구가 먼저 도착했을 때 아직 없는 함수를 불러 화면이 멈춘다 (2026-12-21 실제 주소에서 확인)
+const scriptsReady = new Promise((done) => {
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", done, { once: true });
+  else done();
+});
+Promise.all([getJSON("i18n/ko.json?v=2026122104"), getJSON("data/contents.json?v=2026111222"), scriptsReady])
   .then(([text, data]) => {
     state.text = text;
     state.contents = data.contents ?? [];
