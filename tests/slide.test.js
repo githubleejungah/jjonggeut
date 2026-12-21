@@ -40,6 +40,7 @@ test("AC-04~06: 새 단어는 함께 2번, 단어→뜻 2번(3초), 뜻→단어
   const laps = runAll().filter((s) => s.n === 1);
   assert.deepEqual(laps.map((s) => s.front), ["both", "both", "word", "word", "meaning", "meaning", "meaning"]);
   assert.deepEqual(laps.map((s) => s.frontMs), [5000, 5000, 3000, 3000, 4000, 4000, 4000]);
+  assert.equal(laps.some((s) => s.readExample), false);
 });
 
 test("AC-08: 복습 묶음은 함께 보여 주는 바퀴가 0번", () => {
@@ -180,4 +181,74 @@ test("AC-32: 한 묶음의 결과를 모두 눌러야 하루 목표. 묶음이 �
   assert.equal(met(), false);
   Slide.answer("c:3", true);
   assert.equal(met(), true);
+});
+
+/* ---------- 문장으로 복습하기 (AC-54~58) ---------- */
+// 상자를 정해 복습 차례로 만든다: 1=1일, 2=3일, 3=7일, 4=14일
+const at = (id, box) => { if (!Review.hasCard(id)) Review.addCard(card(id), "close"); Review.save(`review:${id}`, { ...Review.get(id), box, last_at: "2026-12-01", next_review_at: "2026-12-20" }); };
+const yes = () => true;
+
+test("AC-54·58: 7일 간격부터 문장으로. 한 묶음에는 한 방식만, 가장 급한 단어의 방식부터", () => {
+  fresh();
+  at("c:0", 1); at("c:1", 2); at("c:2", 3); at("c:3", 7); at("c:4", 4);
+  assert.deepEqual(Slide.choose(ids(5), [], 8, yes), { kind: "review", ids: ["c:0", "c:1"] });
+  assert.deepEqual(Slide.choose(["c:4", ...ids(4)], [], 8, yes), { kind: "sentence", ids: ["c:4", "c:2", "c:3"] });
+});
+
+test("예문이 없는 단어는 간격이 길어도 단어로 묻는다", () => {
+  fresh();
+  at("c:0", 5); at("c:1", 5);
+  assert.deepEqual(Slide.choose(ids(2), [], 8, (id) => id === "c:1"), { kind: "review", ids: ["c:0"] });
+});
+
+test("AC-56: 문장 묶음은 3바퀴 모두 빈칸 문장 → 문장 전체, 8개에 4분", () => {
+  fresh();
+  ids(8).forEach((id) => at(id, 3));
+  Slide.start(Slide.choose(ids(8), [], 8, yes));
+  const steps = runAll();
+  assert.equal(steps.length, 24);
+  assert.ok(steps.every((s) => s.front === "cloze" && s.back === "sentence" && s.laps === 3));
+  assert.equal(steps.reduce((n, s) => n + s.frontMs + s.backMs, 0), 240_000);
+});
+
+test("AC-55: 단어로 묻는 복습은 마지막 바퀴에서만 예문을 읽는다", () => {
+  fresh();
+  Slide.start({ kind: "review", ids: ids(5) });
+  const read = runAll().filter((s) => s.readExample);
+  assert.equal(read.length, 5);
+  assert.ok(read.every((s) => s.lap === 5));
+});
+
+test("문장 묶음의 결과: 나왔으면 다음 간격, 안 나왔으면 1일 뒤. 누르기 전에는 그대로", () => {
+  fresh();
+  at("c:0", 3); at("c:1", 3);
+  const before = Review.get("c:0");
+  Slide.start({ kind: "sentence", ids: ids(2) }); runAll();
+  assert.deepEqual(Review.get("c:0"), before);
+  assert.deepEqual(Slide.pending().map((p) => p.kind), ["sentence", "sentence"]);
+  assert.equal(Slide.answer("c:0", true).next_review_at, "2027-01-03");
+  assert.equal(Slide.answer("c:1", false).next_review_at, "2026-12-21");
+  assert.equal(Review.get("c:0").history.at(-1).quiz, "sentence");
+  assert.equal(Review.bundlesToday(), 1);
+});
+
+test("AC-59: 내 단어만 외우기를 켜면 기본 표현은 복습과 하루 목표에서 빠지고, 끄면 돌아온다", () => {
+  fresh();
+  Review.addCard(card("c:0"), "close"); Review.addCard({ ...card("c:1"), mine: "My own line." }, "close");
+  Review.addWords([{ id: "w:late", text: "late", ko: "늦은" }, { ...card("c:2"), own: true }]);
+  assert.equal(Review.studyCards().length, 4);
+  Review.setSettings({ mine_only: true });
+  assert.deepEqual(Review.studyCards().map((c) => c.id), ["c:1", "w:late", "c:2"]);
+  setDate("2026-12-21");
+  Review.record("c:1", { confidence: "sure", correct: true });
+  ["w:late", "c:2"].forEach((id) => Review.record(id, { confidence: "sure", correct: true }));
+  Review.markBundle();
+  assert.equal(Review.goalMet(Review.studyCards()), true);
+  Review.setSettings({ mine_only: false });
+  assert.equal(Review.goalMet(Review.studyCards()), false);
+});
+
+test("묶음 종류마다 화면에 쓸 이름이 있다", () => {
+  const text = require("../site/i18n/ko.json");
+  for (const kind of Object.keys(Slide.LAPS)) assert.ok(text[`slide.kind.${kind}`], kind);
 });

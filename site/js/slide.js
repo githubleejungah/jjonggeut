@@ -1,12 +1,13 @@
 /* =========================================================
    쫑긋: 이동 중 슬라이드 규칙 (화면 없음, 2026-12-20)
    단어 5~10개를 한 묶음으로, 여러 바퀴를 저절로 넘긴다. 화면은 commute.js가 그린다.
-   설계: docs/flows.md, 요구: docs/requirements.md AC-01~15, 28, 29
+   설계: docs/flows.md, 요구: docs/requirements.md AC-01~15, 28, 29, 54~58
 
    바퀴
      1~2  단어·발음·뜻을 함께 (새 단어 묶음만)
      3~4  단어 → 3초 → 뜻
-     5~7  뜻 → 4초 → 단어
+     5~7  뜻 → 4초 → 단어 (복습은 마지막 바퀴에서 예문까지 읽는다)
+     간격이 7일 이상인 복습은 따로 묶어 3바퀴: 예문 뜻과 빈칸 문장 → 6초 → 문장 전체
    저장
      jg:v1:slide = { session: { kind, ids, orders, lap, pos, started_at } | null,
                      pending: [{ id, kind, at, b }], seq }   ← 묶음은 끝났지만 결과를 안 누른 단어 (b: 묶음 번호)
@@ -23,7 +24,14 @@ const Slide = ((Review) => {
   const TO_MEANING = { front: "word", back: "meaning", frontMs: 3000, backMs: 3000 };
   const TO_WORD = { front: "meaning", back: "word", frontMs: 4000, backMs: 3000 };
   const RECALL = [TO_MEANING, TO_MEANING, TO_WORD, TO_WORD, TO_WORD];
-  const LAPS = { new: [BOTH, BOTH, ...RECALL], review: RECALL };
+  const TO_WORD_THEN_EXAMPLE = { ...TO_WORD, backMs: 5000, readExample: true };
+  const TO_SENTENCE = { front: "cloze", back: "sentence", frontMs: 6000, backMs: 4000 };
+  const LAPS = {
+    new: [BOTH, BOTH, ...RECALL],
+    review: [...RECALL.slice(0, -1), TO_WORD_THEN_EXAMPLE],
+    sentence: [TO_SENTENCE, TO_SENTENCE, TO_SENTENCE],
+  };
+  const SENTENCE_FROM_DAYS = 7;     // 처음에는 단어 모양부터 익힌다 (Barcroft 2004)
 
   const read = () => ({ session: null, pending: [], ...Review.load(KEY, {}) });
   const write = (patch) => Review.save(KEY, { ...read(), ...patch });
@@ -52,12 +60,17 @@ const Slide = ((Review) => {
 
   // 어떤 묶음을 낼까: 차례가 된 복습 먼저, 없으면 새 단어. 남은 것이 적으면 있는 만큼만 (AC-28)
   // 아직 결과를 안 누른 단어는 다시 내지 않는다
-  function choose(dueIds, newIds, size = Review.getSettings().slide_size) {
+  // 복습은 가장 급한 단어와 묻는 방식이 같은 것끼리만 묶는다 (AC-58). hasSentence(id): 문장으로 물을 예문이 있는지
+  function choose(dueIds, newIds, size = Review.getSettings().slide_size, hasSentence = () => false) {
     const waiting = new Set(pending().map((p) => p.id));
-    const take = (ids) => ids.filter((id) => !waiting.has(id)).slice(0, clampSize(size));
-    const due = take(dueIds);
-    if (due.length) return { kind: "review", ids: due };
-    const fresh = take(newIds);
+    const rest = (ids) => ids.filter((id) => !waiting.has(id));
+    const reviewKind = (id) => (Review.intervalFor(Review.get(id)?.box ?? 0) >= SENTENCE_FROM_DAYS && hasSentence(id) ? "sentence" : "review");
+    const due = rest(dueIds);
+    if (due.length) {
+      const kind = reviewKind(due[0]);
+      return { kind, ids: due.filter((id) => reviewKind(id) === kind).slice(0, clampSize(size)) };
+    }
+    const fresh = rest(newIds).slice(0, clampSize(size));
     return fresh.length ? { kind: "new", ids: fresh } : null;
   }
 
@@ -106,7 +119,7 @@ const Slide = ((Review) => {
     const p = pending().find((x) => x.id === id);
     if (!p) return null;
     if (p.kind === "new" && !Review.hasCard(id)) Review.addCard(card, ok ? "close" : "missed");
-    else Review.record(id, { confidence: ok && p.kind === "review" ? "sure" : "unsure", correct: ok, quiz: "slide" });
+    else Review.record(id, { confidence: ok && p.kind !== "new" ? "sure" : "unsure", correct: ok, quiz: p.kind === "sentence" ? "sentence" : "slide" });
     write({ pending: read().pending.filter((x) => x.id !== id) });
     if (!pending().some((x) => x.b === p.b)) Review.markBundle();     // 이 묶음의 마지막 결과를 눌렀다
     return Review.get(id);

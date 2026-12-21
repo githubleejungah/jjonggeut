@@ -29,7 +29,7 @@ const Review = (() => {
 
   // interests: 처음 시작할 때 고른 관심사(최대 3개), onboarded: 처음 시작 화면을 마쳤는지
   const DEFAULT_SETTINGS = { daily_goal: 10, min_goal: 3, interests: [], onboarded: false, theme: "peach",
-    slide_size: 8, slide_sound: true };      // 이동 중: 한 묶음의 단어 수(5~10), 소리
+    slide_size: 8, slide_sound: true, mine_only: false };      // 이동 중: 한 묶음의 단어 수(5~10), 소리, 내 단어만
   const SECONDS_PER_CARD = 30;      // 남은 시간 계산용 (한 장에 약 30초)
   const MIN_NEW_RATIO = 0.3;        // 하루 목표 중 새 카드에 남겨 둘 비율
 
@@ -345,13 +345,17 @@ const Review = (() => {
   }
 
   // ----- 표현 카드 (F-09, 2026-11-12) -----
-  // jg:v1:cards = [{ id, content_id, expr, text, added_at, mine?, mine_ko? }]  내가 모은 표현 카드 목록
+  // jg:v1:cards = [{ id, content_id, expr, text, added_at, own?, mine?, mine_ko? }]  내가 모은 표현 카드 목록
   //   붙여 넣은 단어는 콘텐츠가 없으므로 글자를 카드에 담는다: { id: "w:단어", text, ipa?, ko, added_at, mine?, mine_ko? }
   // 카드를 담을 때 '먼저 떠올려 본 결과'(확신도 × 맞음)를 첫 기록으로 남겨 간격 반복을 시작한다.
   //   알았음 → sure/맞음(상자 1, 내일), 비슷했음 → unsure/맞음, 몰랐음 → dontknow (내일 다시)
   //   이동 중에서 안 나왔음(missed) → unsure/틀림
   const GUESS = { knew: ["sure", true], close: ["unsure", true], no: ["dontknow", false], missed: ["unsure", false] };
   function getCards() { return read("cards", []); }
+  // 외울 카드 (AC-59): '내 단어만 외우기'를 켜면 기본 표현을 뺀다. 기록은 남아 있어 끄면 다시 나온다
+  //   내 단어: 붙여 넣거나 클로드에서 온 것(w:, own), 내 예문이 붙은 표현
+  const isMine = (card) => card.id.startsWith("w:") || Boolean(card.own || card.mine);
+  function studyCards() { return getSettings().mine_only ? getCards().filter(isMine) : getCards(); }
   function hasCard(id) { return getCards().some((c) => c.id === id); }
   function addCard(card, guess = "no") {
     const cards = getCards();
@@ -515,7 +519,7 @@ const Review = (() => {
     plan, due, counts, makeQuiz, today, addDays, useStore, useClock,
     getLog, ensureLog, stats, exportAll, importAll, planWrap, practice, markWrapped,
     getLoop, saveLoop, markLoopStep, loopToday, getLoopLog, studyDays, studyStreak, markBundle, bundlesToday, goalMet, LOOP_STEPS,
-    getCards, hasCard, addCard, addWords, setExample, removeCard, isUntried, normalizeWord,
+    getCards, studyCards, hasCard, addCard, addWords, setExample, removeCard, isUntried, normalizeWord,
     INTERVALS, MAINTAIN_BOX,
   };
 })();
