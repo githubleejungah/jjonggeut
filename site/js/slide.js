@@ -1,13 +1,14 @@
 /* =========================================================
    쫑긋: 이동 중 슬라이드 규칙 (화면 없음, 2026-12-20)
    단어 5~10개를 한 묶음으로, 여러 바퀴를 저절로 넘긴다. 화면은 commute.js가 그린다.
-   설계: docs/flows.md, 요구: docs/requirements.md AC-01~15, 28, 29, 54~58
+   설계: docs/flows.md, 요구: docs/requirements.md AC-01~15, 28, 29, 54~58, 65~71
 
    바퀴
      1~2  단어·발음·뜻을 함께 (새 단어 묶음만)
      3~4  단어 → 3초 → 뜻
      5~7  뜻 → 4초 → 단어 (복습은 마지막 바퀴에서 예문까지 읽는다)
      간격이 7일 이상인 복습은 따로 묶어 3바퀴: 예문 뜻과 빈칸 문장 → 6초 → 문장 전체
+     섞어 복습(mix)도 같은 3바퀴. 배운 날이 다른 단어끼리 묶는다
    저장
      jg:v1:slide = { session: { kind, ids, orders, lap, pos, started_at } | null,
                      pending: [{ id, kind, at, b }], seq }   ← 묶음은 끝났지만 결과를 안 누른 단어 (b: 묶음 번호)
@@ -30,7 +31,9 @@ const Slide = ((Review) => {
     new: [BOTH, BOTH, ...RECALL],
     review: [...RECALL.slice(0, -1), TO_WORD_THEN_EXAMPLE],
     sentence: [TO_SENTENCE, TO_SENTENCE, TO_SENTENCE],
+    mix: [TO_SENTENCE, TO_SENTENCE, TO_SENTENCE],
   };
+  const MIX_KEY = "mix";            // jg:v1:mix = { id: { at, ex } }  섞어 복습에 마지막으로 나온 날과 예문 번호
   const SENTENCE_FROM_DAYS = 7;     // 처음에는 단어 모양부터 익힌다 (Barcroft 2004)
 
   const read = () => ({ session: null, pending: [], ...Review.load(KEY, {}) });
@@ -74,9 +77,34 @@ const Slide = ((Review) => {
     return fresh.length ? { kind: "new", ids: fresh } : null;
   }
 
-  function start({ kind, ids }, rnd = Math.random) {
-    const session = { kind, ids, orders: makeOrders(ids.length, LAPS[kind].length, rnd), lap: 0, pos: 0, started_at: Review.today() };
+  // 섞어 복습 묶음 (AC-65, AC-70, AC-71, AS-31)
+  // learned: [{ id, day, n }]  배운 날(day)과 예문 수(n). 오늘 차례인 복습은 부르는 쪽이 미리 뺀다 (AC-66)
+  //   배운 날마다 섞어 복습에 가장 오래 안 나온 단어를 앞에 두고, 그런 날부터 하루에 1개씩 차례로 뽑는다
+  function chooseMix(learned, size = Review.getSettings().slide_size) {
+    const waiting = new Set(pending().map((p) => p.id));
+    const log = Review.load(MIX_KEY, {});
+    const lastAt = (w) => log[w.id]?.at ?? "";
+    const days = new Map();
+    learned.filter((w) => w.n > 0 && !waiting.has(w.id))
+      .sort((a, b) => lastAt(a).localeCompare(lastAt(b)))           // 같은 날 안에서는 넘겨받은 순서를 지킨다
+      .forEach((w) => days.set(w.day, [...(days.get(w.day) ?? []), w]));
+    const lines = [...days.values()].sort((a, b) => lastAt(a[0]).localeCompare(lastAt(b[0])) || a[0].day.localeCompare(b[0].day));
+    const picks = [];
+    for (let k = 0; picks.length < clampSize(size) && lines.some((l) => l[k]); k++) {
+      for (const l of lines) if (l[k] && picks.length < clampSize(size)) picks.push(l[k]);
+    }
+    if (!picks.length) return null;
+    const ex = Object.fromEntries(picks.map((w) => [w.id, w.n > 1 && log[w.id] ? (log[w.id].ex + 1) % w.n : 0]));
+    return { kind: "mix", ids: picks.map((w) => w.id), ex };
+  }
+
+  function start({ kind, ids, ex }, rnd = Math.random) {
+    const session = { kind, ids, orders: makeOrders(ids.length, LAPS[kind].length, rnd), lap: 0, pos: 0, started_at: Review.today(), ...(ex && { ex }) };
     write({ session });
+    if (ex) {                                                       // 다음 섞어 복습이 다른 단어와 예문을 고르게
+      const at = Review.today();
+      Review.save(MIX_KEY, { ...Review.load(MIX_KEY, {}), ...Object.fromEntries(ids.map((id) => [id, { at, ex: ex[id] ?? 0 }])) });
+    }
     return session;
   }
 
@@ -86,7 +114,8 @@ const Slide = ((Review) => {
   // 지금 보여 줄 것
   function step(s = session()) {
     if (!s) return null;
-    return { ...LAPS[s.kind][s.lap], id: s.ids[s.orders[s.lap][s.pos]], kind: s.kind,
+    const id = s.ids[s.orders[s.lap][s.pos]];
+    return { ...LAPS[s.kind][s.lap], id, kind: s.kind, ex: s.ex?.[id] ?? 0,
       lap: s.lap + 1, laps: s.orders.length, n: s.pos + 1, total: s.ids.length };
   }
 
@@ -107,6 +136,7 @@ const Slide = ((Review) => {
   function pending() {
     return read().pending.filter((p) => {
       const rec = Review.get(p.id);
+      if (p.kind === "mix") return Boolean(rec);                    // 섞어 복습은 기록을 바꾸지 않으므로 누를 때까지 남는다
       return p.kind === "new" ? !rec || rec.history.length === 0 : rec && rec.last_at < p.at;
     });
   }
@@ -118,6 +148,12 @@ const Slide = ((Review) => {
   function answer(id, ok, card) {
     const p = pending().find((x) => x.id === id);
     if (!p) return null;
+    if (p.kind === "mix") {                                         // 날짜는 그대로, 안 나왔으면 내일로 (AC-67, AC-68)
+      Review.practice(id, ok);                                      // 공부한 날과 오늘 떠올린 단어에는 들어간다
+      if (!ok) Review.soon(id);
+      write({ pending: read().pending.filter((x) => x.id !== id) });
+      return Review.get(id);                                        // 하루 목표의 '한 묶음'으로는 세지 않는다
+    }
     if (p.kind === "new" && !Review.hasCard(id)) Review.addCard(card, ok ? "close" : "missed");
     else Review.record(id, { confidence: ok && p.kind !== "new" ? "sure" : "unsure", correct: ok, quiz: p.kind === "sentence" ? "sentence" : "slide" });
     write({ pending: read().pending.filter((x) => x.id !== id) });
@@ -145,7 +181,7 @@ const Slide = ((Review) => {
     return tidy(text.replace(/\([^)]*\)/g, " ")) || tidy(text);
   }
 
-  return { LAPS, MIN_SIZE, MAX_SIZE, makeOrders, clampSize, choose, start, session, abandon, step, advance,
+  return { LAPS, MIN_SIZE, MAX_SIZE, makeOrders, clampSize, choose, chooseMix, start, session, abandon, step, advance,
     pending, answer, forget, sayEn, sayKo };
 })(typeof module !== "undefined" ? require("./review.js") : Review);
 

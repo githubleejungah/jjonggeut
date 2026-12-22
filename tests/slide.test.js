@@ -278,3 +278,60 @@ test("묶음 종류마다 화면에 쓸 이름이 있다", () => {
   const text = require("../site/i18n/ko.json");
   for (const kind of Object.keys(Slide.LAPS)) assert.ok(text[`slide.kind.${kind}`], kind);
 });
+
+/* ---------- 섞어서 더 하기 (AC-65~71) ---------- */
+const w = (id, day, n = 1) => ({ id, day, n });
+
+test("AC-65: 배운 날마다 차례로 1개씩 뽑고, 날이 모자라면 한 바퀴 더 돈다", () => {
+  fresh();
+  const learned = [w("a1", "12-19"), w("a2", "12-19"), w("b1", "12-20"), w("c1", "12-21"), w("d1", "12-22"), w("e1", "12-23"), w("b2", "12-20")];
+  assert.deepEqual(Slide.chooseMix(learned, 5).ids, ["a1", "b1", "c1", "d1", "e1"]);
+  assert.deepEqual(Slide.chooseMix(learned.slice(0, 3), 5).ids, ["a1", "b1", "a2"]);
+  assert.equal(Slide.chooseMix([], 5), null);
+});
+
+test("AC-70: 예문이 없는 단어는 넣지 않는다. AC-66은 부르는 쪽이 오늘 차례를 빼고 넘긴다", () => {
+  fresh();
+  assert.deepEqual(Slide.chooseMix([w("a", "12-19", 0), w("b", "12-20")], 5).ids, ["b"]);
+  assert.equal(Slide.chooseMix([w("a", "12-19", 0)], 5), null);
+});
+
+test("AS-31, AC-71: 다음 섞어 복습은 안 나온 단어부터, 예문은 지난번과 다른 것", () => {
+  fresh();
+  const learned = [w("a1", "12-19", 3), w("a2", "12-19", 2), w("b1", "12-20", 1), w("b2", "12-20")];
+  const first = Slide.chooseMix(learned, 5);
+  assert.deepEqual(first.ex, { a1: 0, b1: 0, a2: 0, b2: 0 });
+  Slide.start({ kind: "mix", ids: ["a1", "b1"], ex: { a1: 0, b1: 0 } });
+  Slide.abandon();
+  setDate("2026-12-21");
+  const next = Slide.chooseMix(learned, 5);
+  assert.deepEqual(next.ids.slice(0, 2), ["a2", "b2"]);           // 섞어 복습에 아직 안 나온 것이 먼저
+  assert.equal(next.ex.a1, 1);                                     // 예문이 3개면 다음 것
+  assert.equal(next.ex.b1, 0);                                     // 예문이 1개면 그대로
+});
+
+test("AC-69: 섞어 복습은 문장으로 3바퀴, 단계마다 고른 예문 번호를 준다", () => {
+  fresh();
+  Slide.start({ kind: "mix", ids: ["a", "b"], ex: { a: 1, b: 0 } });
+  const seen = runAll();
+  assert.equal(seen.length, 6);
+  assert.ok(seen.every((s) => s.front === "cloze" && s.back === "sentence"));
+  assert.ok(seen.filter((s) => s.id === "a").every((s) => s.ex === 1));
+});
+
+test("AC-67, AC-68: 나왔다는 날짜 그대로, 안 나왔다는 내일로 당긴다. 하루 목표의 한 묶음으로는 세지 않는다", () => {
+  fresh();
+  ["c:0", "c:1"].forEach((id) => Review.addCard(card(id), "close"));
+  ["c:0", "c:1"].forEach((id) => Review.record(id, { confidence: "sure", correct: true }));
+  const before = Review.get("c:0").next_review_at;
+  assert.ok(before > Review.addDays(Review.today(), 1));
+  Slide.start({ kind: "mix", ids: ["c:0", "c:1"], ex: {} });
+  runAll();
+  assert.equal(Slide.pending().length, 2);                          // 누르기 전에는 그대로 남는다
+  const bundles = Review.bundlesToday();
+  assert.equal(Slide.answer("c:0", true).next_review_at, before);
+  assert.equal(Slide.answer("c:1", false).next_review_at, Review.addDays(Review.today(), 1));
+  assert.equal(Review.get("c:1").box, Review.get("c:0").box);       // 상자는 그대로
+  assert.equal(Review.bundlesToday(), bundles);
+  assert.equal(Slide.pending().length, 0);
+});
