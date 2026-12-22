@@ -529,6 +529,11 @@ details.series > summary:focus-visible { outline: 2px solid var(--accent); outli
 .result-word { flex: 1 1 110px; min-width: 0; display: grid; }
 .result-buttons { display: flex; gap: 6px; min-height: 44px; align-items: center; }
 .result-buttons .btn { min-height: 44px; padding: 6px 10px; }
+.result-example, .result-ask, .result-right { flex: 1 1 100%; margin: 0; }
+.result-ask { color: var(--accent-ink); font-weight: 700; }
+.result-ask:focus { outline: none; }      /* 화면 읽기 도구가 문제를 읽게 옮긴 초점이라 테두리는 숨긴다 */
+.result-options { flex: 1 1 100%; display: grid; gap: 8px; }
+.result-options .btn { min-height: 48px; text-align: left; justify-content: flex-start; white-space: normal; }
 .result-saved { display: inline-flex; align-items: center; gap: 4px; color: var(--accent-ink); font-weight: 700; }
 
 /* 내 단어 넣기 (2026-12-20) */

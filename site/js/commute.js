@@ -340,6 +340,12 @@ function drawResults() {
   window.scrollTo(0, 0);
 }
 
+// 맞춰 보기의 틀린 뜻을 뽑을 단어들: 내가 모은 단어와 쫑긋의 표현 전체
+const meaningPool = () => [
+  ...Review.getCards().map((c) => itemOf(c.id)).filter(Boolean).map((x) => ({ text: x.text, ko: x.meaning })),
+  ...allExpressions(),
+];
+
 // 결과를 안 누른 단어 목록. 이동 중 화면과 홈이 함께 쓴다. 모두 누르면 마침 화면으로
 function resultList() {
   const waiting = Slide.pending();
@@ -348,22 +354,47 @@ function resultList() {
   let bundle = false;          // 이번에 누른 것으로 한 묶음이 끝났는지
   const mix = waiting.length > 0 && waiting.every((p) => p.kind === "mix");
   const row = (item) => {
-    const buttons = h("div", { class: "result-buttons" }, [true, false].map((ok) =>
+    const li = h("li", {});
+    const word = (open) => h("div", { class: "result-word" }, h("b", { lang: "en" }, item.text),
+      open && h("span", { class: "muted small" }, item.meaning));
+    // pick: 맞춰 보기에서 고른 뜻이 맞았는지. 묻지 않았으면 없다
+    const save = (ok, pick) => {
+      const before = Review.bundlesToday();
+      const rec = Slide.answer(item.id, ok, item.card, pick);
+      if (Review.bundlesToday() > before) bundle = true;
+      const kind = waiting.find((p) => p.id === item.id)?.kind;
+      const after = kind === "mix" ? t(ok ? "mix.kept" : "mix.soon") : rec && t("review.in", { d: Review.intervalFor(rec.box) });
+      const missed = pick === false;
+      fill(li, word(!missed),
+        h("span", { class: "result-saved small", role: "status" }, icon(ok ? "check" : "repeat"),
+          t(ok ? "slide.yes" : "slide.no"), after && ` · ${after}`),
+        missed && h("p", { class: "result-right" }, t("check.wrong"), " ", h("b", {}, item.meaning)));
+      left -= 1;
+      // 마지막 결과를 볼 틈. 틀렸으면 맞는 뜻을 읽을 만큼 더 둔다
+      if (left === 0) setTimeout(() => { if (li.isConnected) renderBundleDone(rows.length, bundle, mix); }, missed ? 3000 : 700);
+    };
+    // '나왔다'를 누르면 뜻을 한 번 고르게 한다 (AC-75, AC-78). 보기를 못 만들면 그대로 기록한다 (AC-79)
+    const check = () => {
+      const options = Words.choices({ text: item.text, ko: item.meaning }, meaningPool());
+      if (!options) { save(true); return; }
+      const s = item.sentence?.en ? item.sentence : item.example;
+      const first = h("p", { class: "result-ask", tabindex: "-1" }, t("check.ask"));
+      fill(li, word(false),
+        s?.en && h("p", { class: "result-example", lang: "en" }, s.match ? markText(s.en, s.match) : s.en),
+        first,
+        h("div", { class: "result-options" }, options.map((o) =>
+          h("button", { class: "btn", type: "button", onclick: () => save(o.correct, o.correct) }, o.ko))));
+      first.focus({ preventScroll: true });
+      li.scrollIntoView({ block: "nearest" });
+    };
+    // 뜻은 누른 뒤에 보여 준다. 먼저 보이면 맞춰 보기의 답이 된다
+    fill(li, word(false), h("div", { class: "result-buttons" }, [true, false].map((ok) =>
       h("button", { class: "btn small", type: "button", "aria-label": `${item.text}: ${t(ok ? "slide.yes" : "slide.no")}`,
-        onclick: () => {
-          const before = Review.bundlesToday();
-          const rec = Slide.answer(item.id, ok, item.card);
-          if (Review.bundlesToday() > before) bundle = true;
-          const kind = waiting.find((p) => p.id === item.id)?.kind;
-          const after = kind === "mix" ? t(ok ? "mix.kept" : "mix.soon") : rec && t("review.in", { d: Review.intervalFor(rec.box) });
-          buttons.replaceChildren(h("span", { class: "result-saved small" }, icon(ok ? "check" : "repeat"),
-            t(ok ? "slide.yes" : "slide.no"), after && ` · ${after}`));
-          left -= 1;
-          if (left === 0) setTimeout(() => { if (buttons.isConnected) renderBundleDone(rows.length, bundle, mix); }, 700);   // 마지막 결과를 볼 틈
-        } }, t(ok ? "slide.yes" : "slide.no"))));
-    return h("li", {}, h("div", { class: "result-word" }, h("b", { lang: "en" }, item.text), h("span", { class: "muted small" }, item.meaning)), buttons);
+        onclick: () => (ok ? check() : save(false)) }, t(ok ? "slide.yes" : "slide.no")))));
+    return li;
   };
   return h("div", {}, h("h3", {}, t("slide.result.ask")),
+    h("p", { class: "muted small" }, t("check.desc")),
     waiting.some((p) => p.kind === "sentence" || p.kind === "mix") && h("p", { class: "muted small" }, t("slide.result.sentence")),
     h("ul", { class: "result-list" }, rows.map(row)));
 }

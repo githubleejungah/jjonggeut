@@ -342,3 +342,25 @@ test("AC-73, AC-74: 문장 시간은 길이에 맞춘다. 문제 7~11초, 답 5~
   assert.deepEqual(Slide.sentenceMs("one two three four five six seven eight nine ten eleven twelve"), { frontMs: 9800, backMs: 5400 });
   assert.deepEqual(Slide.sentenceMs("a ".repeat(30)), { frontMs: 11000, backMs: 7000 });
 });
+
+test("AC-75·76: 맞춰 본 결과를 기록에 남기고, 틀리면 '안 나왔다'와 같다", () => {
+  fresh("2026-12-01");
+  Slide.start({ kind: "new", ids: ids(3) });
+  runAll();
+  Slide.answer("c:0", true, card("c:0"), true);
+  Slide.answer("c:1", false, card("c:1"), false);
+  Slide.answer("c:2", false, card("c:2"));                                // '안 나왔다'는 맞춰 보지 않는다
+  assert.deepEqual(ids(3).map((id) => Review.get(id).history.at(-1).pick), [true, false, undefined]);
+  assert.ok(!("pick" in Review.get("c:2").history.at(-1)));
+
+  setDate("2026-12-02");
+  Slide.start({ kind: "review", ids: ids(3) });
+  runAll();
+  Slide.answer("c:0", true, card("c:0"), true);
+  Slide.answer("c:1", false, card("c:1"), false);
+  Slide.answer("c:2", false, card("c:2"));
+  const [right, wrong, no] = ids(3).map((id) => Review.get(id));
+  assert.equal(right.next_review_at, "2026-12-05");
+  assert.deepEqual([wrong.box, wrong.status, wrong.next_review_at], [no.box, no.status, no.next_review_at]);
+  assert.deepEqual([right, wrong].map((r) => r.history.at(-1).pick), [true, false]);
+});

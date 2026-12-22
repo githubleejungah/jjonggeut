@@ -153,7 +153,8 @@ const Slide = ((Review) => {
   //   새 단어: 어느 쪽이든 1일 뒤. 방금 여러 번 봐서 쉽게 떠오른 것으로 간격을 늘리지 않는다
   //   복습: 나왔으면 다음 간격, 안 나왔으면 review.js의 틀림 규칙
   // card: 새 단어가 아직 카드가 아닐 때 담을 카드 { id, content_id, expr, text }
-  function answer(id, ok, card) {
+  // pick: 맞춰 보기를 했으면 고른 뜻이 맞았는지. 틀렸으면 부르는 쪽이 ok를 false로 넘긴다 (AC-76)
+  function answer(id, ok, card, pick) {
     const p = pending().find((x) => x.id === id);
     if (!p) return null;
     if (p.kind === "mix") {                                         // 날짜는 그대로, 안 나왔으면 내일로 (AC-67, AC-68)
@@ -162,8 +163,8 @@ const Slide = ((Review) => {
       write({ pending: read().pending.filter((x) => x.id !== id) });
       return Review.get(id);                                        // 하루 목표의 '한 묶음'으로는 세지 않는다
     }
-    if (p.kind === "new" && !Review.hasCard(id)) Review.addCard(card, ok ? "close" : "missed");
-    else Review.record(id, { confidence: ok && p.kind !== "new" ? "sure" : "unsure", correct: ok, quiz: p.kind === "sentence" ? "sentence" : "slide" });
+    if (p.kind === "new" && !Review.hasCard(id)) Review.addCard(card, ok ? "close" : "missed", pick);
+    else Review.record(id, { confidence: ok && p.kind !== "new" ? "sure" : "unsure", correct: ok, quiz: p.kind === "sentence" ? "sentence" : "slide", pick });
     write({ pending: read().pending.filter((x) => x.id !== id) });
     if (!pending().some((x) => x.b === p.b)) Review.markBundle();     // 이 묶음의 마지막 결과를 눌렀다
     return Review.get(id);

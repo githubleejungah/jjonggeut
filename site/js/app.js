@@ -636,7 +636,7 @@ const scriptsReady = new Promise((done) => {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", done, { once: true });
   else done();
 });
-Promise.all([getJSON("i18n/ko.json?v=2026122201"), getJSON("data/contents.json?v=2026111222"), scriptsReady])
+Promise.all([getJSON("i18n/ko.json?v=2026122204"), getJSON("data/contents.json?v=2026111222"), scriptsReady])
   .then(([text, data]) => {
     state.text = text;
     state.contents = data.contents ?? [];

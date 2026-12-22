@@ -88,7 +88,8 @@ const Review = (() => {
   function get(id) { return read(`review:${id}`, null); }
 
   // 한 번 체크한 결과를 기록한다. 돌려주는 값: { status, record, firstToday }
-  function record(id, { confidence, correct, quiz = "def", confusedWith = null }) {
+  // pick: 맞춰 보기에서 고른 뜻이 맞았는지 (AC-75). 맞춰 보지 않았으면 적지 않는다
+  function record(id, { confidence, correct, quiz = "def", confusedWith = null, pick }) {
     const now = today();
     const prev = get(id) ?? { box: 0, lapses: 0, history: [] };
     const status = classify(confidence, correct);
@@ -101,7 +102,7 @@ const Review = (() => {
       last_at: now,
       next_review_at: addDays(now, intervalFor(box)),
       lapses: prev.lapses + (status !== "known" && status !== "shaky" && prev.box >= DROP_TWO_FROM_BOX ? 1 : 0),
-      history: [...prev.history, { at: now, confidence, correct, quiz, confused_with: confusedWith }].slice(-HISTORY_KEEP),
+      history: [...prev.history, { at: now, confidence, correct, quiz, confused_with: confusedWith, ...(pick !== undefined && { pick }) }].slice(-HISTORY_KEEP),
     };
     rec.first_at = prev.first_at ?? prev.history[0]?.at ?? now;   // 처음 본 날 (이력이 20개를 넘어 잘려도 남게)
     const becameLongTerm = status === "known" && prev.box >= LONG_TERM_FROM_BOX && !prev.long_term_at;
@@ -353,13 +354,13 @@ const Review = (() => {
   const GUESS = { knew: ["sure", true], close: ["unsure", true], no: ["dontknow", false], missed: ["unsure", false] };
   function getCards() { return read("cards", []); }
   function hasCard(id) { return getCards().some((c) => c.id === id); }
-  function addCard(card, guess = "no") {
+  function addCard(card, guess = "no", pick) {
     const cards = getCards();
     if (cards.some((c) => c.id === card.id)) return false;
     cards.push({ ...card, added_at: today() });
     write("cards", cards);
     const [confidence, correct] = GUESS[guess] ?? GUESS.no;
-    record(card.id, { confidence, correct, quiz: "guess" });
+    record(card.id, { confidence, correct, quiz: "guess", pick });
     return true;
   }
 
@@ -522,7 +523,7 @@ const Review = (() => {
     plan, due, counts, makeQuiz, today, addDays, useStore, useClock,
     getLog, ensureLog, stats, exportAll, importAll, planWrap, practice, markWrapped,
     getLoop, saveLoop, markLoopStep, loopToday, getLoopLog, studyDays, studyStreak, markBundle, bundlesToday, goalMet, LOOP_STEPS,
-    getCards, hasCard, addCard, addWords, setExample, removeCard, isUntried, soon, normalizeWord,
+    getCards, hasCard, addCard, addWords, setExample, removeCard, isUntried, soon, normalizeWord, shuffle,
     INTERVALS, MAINTAIN_BOX,
   };
 })();
