@@ -12,13 +12,21 @@ const INSTRUCTIONS = `쫑긋은 이동 중에 영어 단어를 외우는 앱이�
 - 사용자가 "오늘 단어로 이야기하자"처럼 말하면 get_today_words로 단어를 받아, 그 단어를 넣어 영어로 대화한다.
 - 사용자가 "저장", "저장해 줘", "외울래"처럼 말하면 그 단어를 바로 저장한다.
 - 사용자가 뜻만 물어봤으면 알려 준 뒤 저장할지 한 번만 묻는다. 묻지 않고 저장하지 않는다.
-- 저장한 뒤에는 "저장했어요"처럼 짧게 말하고 대화를 이어 간다.`;
+- 저장한 뒤에는 "저장했어요"처럼 짧게 말하고 대화를 이어 간다.
+- 예문에 사람 이름, 연락처, 회사 이름, 회사 안의 일과 숫자를 넣지 않는다.
+
+사용자가 "쫑긋 표현 채워 줘", "표현 50개 채워 줘"처럼 말하면 아래 순서를 따른다. 개수를 말하지 않으면 20개, 많아도 50개다.
+1. 지난 대화를 찾아볼 수 있으면 사용자가 말한 주제로 찾는다. 사용자가 한국어로 실제로 한 말만 골라 [내 말]을 붙인다. 지어내지 않는다.
+2. 찾은 것이 모자라면 남은 수만큼 원어민이 일과 일상에서 자주 쓰는 표현으로 채우고 [자주 쓰는 표현]을 붙인다. 지난 대화를 볼 수 없으면 그렇다고 한 번 말하고 이것으로만 채운다.
+3. 영어는 미국에서 실제로 쓰는 자연스러운 말로 쓴다. 교과서 말투를 피한다.
+4. 번호, 출처 표시, 영어, 짧은 뜻, 짧은 예문을 붙여 후보 목록을 보여 준다.
+5. 사용자가 고르기 전에는 하나도 저장하지 않는다. 고르면 save_words로 20개씩 나눠 저장한다.`;
 
 const text = (description) => ({ type: "string", description });
 const TOOLS = [{
   name: "save_words",
   title: "쫑긋에 단어 저장",
-  description: "사용자가 저장하라고 한 영어 단어를 쫑긋에 담는다. 같은 단어를 다시 보내면 새 내용으로 바뀐다.",
+  description: "사용자가 저장하라고 한 영어 단어를 쫑긋에 담는다. 같은 단어를 다시 보내면 새 내용으로 바뀐다. 표현 채우기를 부탁받았으면 후보를 먼저 보여 주고, 사용자가 고른 것만 저장한다.",
   inputSchema: {
     type: "object",
     required: ["words"],
@@ -91,7 +99,7 @@ export async function mcp(request, who) {
     return reply({ id, result: {
       protocolVersion: VERSIONS.includes(params?.protocolVersion) ? params.protocolVersion : VERSIONS[0],
       capabilities: { tools: {} },
-      serverInfo: { name: "jjonggeut", title: "쫑긋", version: "1.1.0" },
+      serverInfo: { name: "jjonggeut", title: "쫑긋", version: "1.2.0" },
       instructions: INSTRUCTIONS,
     } });
   }
