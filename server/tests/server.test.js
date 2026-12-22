@@ -25,6 +25,17 @@ test("AC-35: 클로드가 저장하면 다섯 칸이 우편함에 담긴다", as
   assert.equal(row.person_id, me.id);
 });
 
+test("AC-62~64: 클로드에게 표현 채우기 순서를 알려 준다", async () => {
+  const db = fakeD1(); const me = await addPerson(db);
+  const client = await connect(db, me.key);
+  const guide = client.getInstructions();
+  for (const must of ["[내 말]", "[자주 쓰는 표현]", "지어내지 않는다", "많아도 50개", "고르기 전에는 하나도 저장하지 않는다", "회사 이름"]) {
+    assert.ok(guide.includes(must), must);
+  }
+  const { tools } = await client.listTools();
+  assert.match(tools.find((t) => t.name === "save_words").description, /고른 것만 저장/);
+});
+
 test("2025년 방식으로 말하는 클라이언트도 된다", async () => {
   const db = fakeD1(); const me = await addPerson(db);
   for (const v of ["2025-03-26", "2025-06-18", "2025-11-25"]) {
