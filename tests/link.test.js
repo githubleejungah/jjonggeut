@@ -91,7 +91,7 @@ test("중간에 저장 공간이 차면 복습 기록 없는 카드가 생기지
 });
 
 test("AC-19: 이미 있는 단어는 빈 예문만 채우고 복습 기록은 그대로", async () => {
-  setup({ words: [W(1, "Give out", { en: "I gave out flyers." }), W(2, "late")] });
+  setup({ words: [W(1, "Give out", { en: "I gave out flyers." }), W(2, "late", { ko: "늦은" })] });
   Review.addCard({ ...EXPRS[0] }, "knew");
   Review.addWords([{ id: "w:late", text: "late", ko: "늦은", mine: "내 예문 late." }]);
   const before = Review.get("c:0");
@@ -197,4 +197,14 @@ test("보내는 사이에 연결을 끊으면 열쇠가 되살아나지 않는�
   Link.clear();
   assert.equal(await sending, false);
   assert.equal(mem.has("jg:link"), false);
+});
+
+test("AC-72: 클로드가 뜻이 다른 같은 글자를 보내면 새 카드로 담고, 서버에서 지운다", async () => {
+  const exprs = [{ ...EXPRS[0], ko: "(여러 사람에게) 나눠 주다" }];
+  const { server } = setup({ words: [W(1, "give out", { ko: "(기계가) 고장 나다", en: "The old printer finally gave out." })] });
+  Review.addCard({ ...EXPRS[0] }, "knew");
+  assert.deepEqual((await Link.receive(exprs)).words, ["give out"]);
+  assert.equal(Review.getCards().find((c) => c.id === "c:0").mine, undefined);
+  assert.equal(Review.getCards().find((c) => c.id === "w:give out").ko, "(기계가) 고장 나다");
+  assert.equal(server.words.length, 0);
 });

@@ -31,27 +31,58 @@ const Words = ((Review) => {
   //   bad      단어나 뜻이 없다 → 담지 않는다 (AC-18)
   //   have     이미 담았다 → 새 카드를 만들지 않는다 (AC-19)
   //   example  이미 담았지만 개인 예문이 비어 있다 → 예문만 채운다
-  //   new      새로 담는다. 콘텐츠의 표현과 같은 글자면 그 표현으로 담는다
-  // expressions: [{ id, content_id, expr, text }]  콘텐츠의 표현 전체
+  //   new      새로 담는다. 콘텐츠의 표현과 같은 글자, 같은 뜻이면 그 표현으로 담는다
+  // 글자가 같아도 뜻이 겹치지 않으면 다른 단어로 본다 (AC-72): tear up 찢다 / tear up 눈물이 나다
+  // expressions: [{ id, content_id, expr, text, ko }]  콘텐츠의 표현 전체
   function sort(rows, expressions) {
     const key = Review.normalizeWord;
-    const cards = new Map(Review.getCards().map((c) => [key(c.text), c]));
+    const find = finder(expressions);
     const exprs = new Map(expressions.map((e) => [key(e.text), e]));
-    const inPaste = new Set();
+    const taken = new Set(Review.getCards().map((c) => c.id));
+    const inPaste = new Map();                          // 이 글에서 이미 본 글자 → 그 뜻들
     return rows.map((row) => {
       if (row.missing.length) return { ...row, state: "bad" };
       const k = key(row.word);
-      const card = cards.get(k);
-      const again = inPaste.has(k);
-      inPaste.add(k);
-      if (again) return { ...row, state: "have" };
-      if (card) return { ...row, id: card.id, state: row.en && !card.mine ? "example" : "have" };
-      const expr = exprs.get(k);
+      const card = find(row.word, row.ko);
+      const expr = !card && exprs.get(k);
       const mine = { mine: row.en || undefined, mine_ko: (row.en && row.en_ko) || undefined };
-      return { ...row, state: "new", card: expr
-        ? { ...expr, ...mine }
-        : { id: `w:${k}`, text: row.word, ipa: row.ipa || undefined, ko: row.ko, ...mine } };
+      const own = taken.has(`w:${k}`) ? `w:${k}|${key(row.ko)}` : `w:${k}`;      // 같은 글자의 내 단어가 이미 있으면 뜻을 붙인다
+      const fresh = expr && sameSense(row.ko, expr.ko) ? { ...expr, ...mine }
+        : { id: own, text: row.word, ipa: row.ipa || undefined, ko: row.ko, ...mine };
+      const seen = inPaste.get(k) ?? [];
+      inPaste.set(k, [...seen, row.ko]);
+      if (seen.some((ko) => sameSense(row.ko, ko))) return { ...row, state: "have" };
+      if (card) return { ...row, id: card.id, state: row.en && !card.mine ? "example" : "have" };
+      if (fresh.content_id) delete fresh.ko;              // 기본 표현의 뜻은 콘텐츠가 정본이다
+      taken.add(fresh.id);                                // 같은 글에 뜻이 다른 같은 글자가 또 있으면 뜻을 붙인 id로
+      return { ...row, state: "new", card: fresh };
     });
+  }
+
+  // 뜻이 겹치는지 (AS-32): 괄호 속 풀이를 빼고, 낱말마다 끝말을 떼어 낸 줄기가 하나라도 같으면 같은 뜻
+  //   찢어 버리다 → 찢, 버리 / 찢다 → 찢 : 같다.  고장 나다 → 고장, 나 / 나눠 주다 → 나눠, 주 : 다르다
+  // 견줄 줄기가 없으면 같은 뜻으로 본다 (예전처럼 한 카드로)
+  const ENDINGS = new Set([..."다이가은는을를어아게고지한할된되하해진적로으에의와과도요서"]);
+  function stems(ko = "") {
+    return new Set(ko.replace(/\([^)]*\)/g, " ").split(/[^가-힣]+/).filter(Boolean).map((w) => {
+      let s = w;
+      while (s.length > 1 && ENDINGS.has(s.at(-1))) s = s.slice(0, -1);
+      return s;
+    }));
+  }
+  function sameSense(a, b) {
+    const x = stems(a), y = stems(b);
+    if (!x.size || !y.size) return true;
+    return [...x].some((w) => y.has(w));
+  }
+
+  // 같은 글자, 같은 뜻의 카드를 찾는다. 기본 표현 카드의 뜻은 콘텐츠에서 가져온다. 없으면 null
+  function finder(expressions) {
+    const key = Review.normalizeWord;
+    const meaning = new Map(expressions.map((e) => [e.id, e.ko]));
+    const byText = new Map();
+    Review.getCards().forEach((c) => byText.set(key(c.text), [...(byText.get(key(c.text)) ?? []), c]));
+    return (word, ko) => (byText.get(key(word)) ?? []).find((c) => sameSense(ko, c.ko ?? meaning.get(c.id))) ?? null;
   }
 
   function save(sorted) {
@@ -79,7 +110,7 @@ const Words = ((Review) => {
     return out === sentence ? null : out;
   }
 
-  return { parse, sort, save, findIn, blank };
+  return { parse, sort, save, findIn, blank, sameSense, finder };
 })(typeof module !== "undefined" ? require("./review.js") : Review);
 
 if (typeof module !== "undefined") module.exports = Words;
@@ -87,7 +118,7 @@ if (typeof module !== "undefined") module.exports = Words;
 /* ---------- 화면 ---------- */
 
 const allExpressions = () => state.contents.flatMap((c) =>
-  (c.expressions ?? []).map((e, n) => ({ id: `${c.id}:${n}`, content_id: c.id, expr: n, text: e.text })));
+  (c.expressions ?? []).map((e, n) => ({ id: `${c.id}:${n}`, content_id: c.id, expr: n, text: e.text, ko: e.meaning_ko })));
 
 function renderWords() {
   renderTopbar(false);

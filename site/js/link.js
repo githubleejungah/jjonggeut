@@ -61,11 +61,11 @@ const Link = ((Review, Words) => {
     return status === 401 ? "wrong" : "offline";
   }
 
-  // 기기에 잘 담겼는지 저장소를 다시 읽어 본다
-  function kept(rows) {
-    const cards = new Map(Review.getCards().map((c) => [Review.normalizeWord(c.text), c]));
+  // 기기에 잘 담겼는지 저장소를 다시 읽어 본다. 글자와 뜻이 같은 카드를 찾는다 (AC-72)
+  function kept(rows, expressions) {
+    const find = Words.finder(expressions);
     return rows.filter((r) => {
-      const card = cards.get(Review.normalizeWord(r.word));
+      const card = find(r.word, r.ko);
       return card && Review.get(card.id) && (!r.en || card.mine);
     });
   }
@@ -89,7 +89,7 @@ const Link = ((Review, Words) => {
     // sort가 id를 카드 번호로 바꿀 수 있어 우편함 번호는 빼고 넘긴다. 붙여 넣은 단어와 같은 규칙이다 (AC-19)
     const sorted = Words.sort(rows.map(({ id, ...row }) => row), expressions);
     Words.save(sorted);
-    const good = new Set(kept(rows));
+    const good = new Set(kept(rows, expressions));
     if (good.size) await ask("POST", "/api/inbox/ack", { key, body: { ids: [...good].map((r) => r.id) } });   // 못 닿으면 다음에 또 오고, 두 번 담기지 않는다
     return {
       state: rows.some((r) => !r.missing.length && !good.has(r)) ? "full" : "ok",

@@ -202,12 +202,13 @@ async function runStep(token) {
     if (!st) { haltCommute(); drawResults(); return; }
     const item = stepItem(st);
     if (item) {                                   // 콘텐츠에서 빠진 표현은 건너뛴다
+      const ms = st.front === "cloze" && item.sentence?.en ? Slide.sentenceMs(item.sentence.en) : st;   // 문장은 길이에 맞춘다
       drawStep(st, item, st.front);
-      await phase(st.front, item, st.frontMs);
+      await phase(st.front, item, ms.frontMs);
       if (!alive()) return;
       if (st.back) {
         drawStep(st, item, st.back === "sentence" ? "sentence" : "both", st.back);
-        await phase(st.back, item, st.backMs, st.readExample);
+        await phase(st.back, item, ms.backMs, st.readExample);
         if (!alive()) return;
       }
     }
