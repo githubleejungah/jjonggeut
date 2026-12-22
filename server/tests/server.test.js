@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import worker from "../src/index.js";
 import { KEEP_MS, MAX_IN_BOX, saveWords } from "../src/inbox.js";
+import { setToday } from "../src/today.js";
 import { addPerson, call, connect, fakeD1, rows, URL_MCP } from "./helper.js";
 
 const PACKED = { word: "packed", ipa: "/pækt/", ko: "꽉 찬", en: "The subway is packed today.", en_ko: "오늘 지하철이 꽉 찼어요." };
@@ -210,4 +211,42 @@ test("암호화하지 않는 http로 오면 맞는 열쇠여도 받지 않는다
   const db = fakeD1(); const me = await addPerson(db);
   assert.equal((await call(db, rpc(me.key, LIST), URL_MCP.replace("https", "http"))).status, 403);
   assert.equal(db.reads, 0);
+});
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const some = (n, p) => Array.from({ length: n }, (_, i) => ({ word: `${p}${i}`, ko: "뜻" }));
+
+test("AC-80, AC-81: 자동 채우기는 묻지 않고 40개까지 담고, 자동이라고 표시한다", async () => {
+  const db = fakeD1(); const me = await addPerson(db);
+  const client = await connect(db, me.key);
+  await setToday(db, me.id, ["late"]);
+  const { tools } = await client.listTools();
+  assert.equal(tools[0].inputSchema.properties.auto.type, "boolean");
+  assert.ok(!tools[0].inputSchema.required.includes("auto"));
+  assert.match(client.getInstructions(), /자동 채우기'일 때만 5번을 건너뛴다/);
+  const fill = (words) => client.callTool({ name: "save_words", arguments: { words, auto: true } });
+  await save(client, [PACKED]);
+  assert.match(textOf(await fill([...some(19, "a"), { ...PACKED, ko: "붐비는" }])), /19개 저장함.*\n저장 안 함: packed \(우편함에 이미 있음\)/);
+  assert.equal(rows(db).find((r) => r.word === "packed").ko, PACKED.ko);          // 직접 저장한 것을 덮어쓰지 않는다
+  await fill(some(20, "b"));
+  const last = await fill(some(20, "c"));
+  assert.match(textOf(last), /1개 저장함: c0/);
+  assert.match(textOf(last), /자동 채우기는 40개까지/);
+  assert.equal((await fill(some(3, "d"))).isError, true);
+  assert.deepEqual([0, 1].map((a) => rows(db).filter((r) => r.auto === a).length), [1, 40]);
+  await save(client, [{ word: "a0", ko: "새 뜻" }]);                              // 직접 저장하면 자동 표시가 없어진다
+  assert.equal(rows(db).find((r) => r.word === "a0").auto, 0);
+});
+
+test("AC-82: 쫑긋을 연 지 7일이 지났거나 연 적이 없으면 자동 채우기는 0개, 직접 저장은 된다", async () => {
+  const db = fakeD1(); const me = await addPerson(db);
+  const now = Date.now();
+  assert.match((await saveWords(db, me.id, [PACKED], now, true)).error, /쉬어요/);
+  await setToday(db, me.id, [], now - 7 * DAY_MS);
+  assert.match((await saveWords(db, me.id, [PACKED], now, true)).error, /쉬어요/);
+  assert.equal(rows(db).length, 0);
+  await setToday(db, me.id, [], now - 7 * DAY_MS + 1000);
+  assert.deepEqual((await saveWords(db, me.id, [PACKED], now, true)).saved, ["packed"]);
+  const other = await addPerson(db);
+  assert.deepEqual((await saveWords(db, other.id, [PACKED], now)).saved, ["packed"]);
 });

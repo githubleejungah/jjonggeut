@@ -408,13 +408,14 @@ const Review = (() => {
   }
 
   // 하루 목표 달성 (2026-12-20 결정, AC-32): 오늘 차례인 복습을 끝내고, 단어 한 묶음을 마쳤거나 대화를 한 단계 이상 했다
+  // 담기만 하고 아직 떠올려 보지 않은 단어는 복습이 아니라 새 단어라서 세지 않는다
   // terms: 복습 카드 목록 (4단계 전에는 빈 목록)
   function goalMet(terms = []) {
     const now = today();
     const t = getToday();
     const reviewsLeft = terms.some((term) => {
       const rec = get(term.id);
-      return rec && rec.next_review_at <= now && !t.seen.includes(term.id);
+      return rec && rec.history.length > 0 && rec.next_review_at <= now && !t.seen.includes(term.id);
     });
     const loopSteps = Object.values(loopToday()).reduce((n, steps) => n + steps.length, 0);
     return !reviewsLeft && (bundlesToday() >= 1 || loopSteps >= 1);

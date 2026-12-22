@@ -225,3 +225,15 @@ test("AC-79: 오답으로 쓸 뜻이 모자라면 있는 만큼만, 없으면 �
   assert.equal(Words.choices(word, [word]), null);
   assert.equal(Words.choices(word, []), null);
 });
+
+test("AC-85: 자동으로 온 표현은 뜻을 다르게 적었어도 글자가 같으면 담지 않는다", () => {
+  fresh();
+  const exprs = [{ ...EXPRS[0], ko: "나눠 주다" }];
+  const row = (word, ko, auto = true) => ({ word, ko, ipa: "", en: `I ${word}.`, en_ko: "", missing: [], auto });
+  const put = (...rows) => { const s = Words.sort(rows, exprs); Words.save(s); return s.map((r) => r.state); };
+  assert.deepEqual(put(row("deal with", "처리하다"), row("figure out", "알아내다")), ["new", "new"]);
+  assert.deepEqual(put(row("Deal  with", "다루다"), row("figure out", "파악하다")), ["have", "have"]);
+  assert.deepEqual(put(row("give out", "고장 나다")), ["have"]);               // 아직 안 담은 기본 표현과 글자가 같다
+  assert.equal(Review.getCards().length, 2);
+  assert.deepEqual(put(row("deal with", "거래하다", false)), ["new"]);         // 직접 저장하면 뜻이 다를 때 따로 담는다 (AC-72)
+});

@@ -208,3 +208,12 @@ test("AC-72: 클로드가 뜻이 다른 같은 글자를 보내면 새 카드로
   assert.equal(Review.getCards().find((c) => c.id === "w:give out").ko, "(기계가) 고장 나다");
   assert.equal(server.words.length, 0);
 });
+
+test("AC-85: 자동으로 온 겹치는 표현은 새 카드 없이 서버에서 지우고, 새 단어라고 알리지 않는다", async () => {
+  const { server } = setup({ words: [W(1, "deal with", { ko: "처리하다" })] });
+  await Link.receive(EXPRS);
+  server.words = [W(2, "deal with", { ko: "다루다", auto: 1 }), W(3, "wrap up", { ko: "마무리하다", auto: 1 })];
+  assert.deepEqual(await Link.receive(EXPRS), { state: "ok", words: ["wrap up"] });
+  assert.deepEqual(Review.getCards().map((c) => c.id), ["w:deal with", "w:wrap up"]);
+  assert.equal(server.words.length, 0);
+});

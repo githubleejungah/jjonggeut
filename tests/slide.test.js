@@ -364,3 +364,20 @@ test("AC-75·76: 맞춰 본 결과를 기록에 남기고, 틀리면 '안 나왔
   assert.deepEqual([wrong.box, wrong.status, wrong.next_review_at], [no.box, no.status, no.next_review_at]);
   assert.deepEqual([right, wrong].map((r) => r.history.at(-1).pick), [true, false]);
 });
+
+test("AC-32: 담기만 하고 아직 외우지 않은 단어는 남은 복습으로 세지 않는다", () => {
+  fresh("2026-12-20");
+  Review.addWords(ids(40).map((id) => ({ id: `w:${id}`, text: id, ko: "뜻" })));
+  setDate("2026-12-21");
+  const met = () => Review.goalMet(Review.getCards());
+  assert.equal(met(), false);
+  const learn = (kind, list) => { Slide.start({ kind, ids: list }); runAll(); list.forEach((id) => Slide.answer(id, true)); };
+  const all = Review.getCards().map((c) => c.id);
+  learn("new", all.slice(0, 8));
+  assert.equal(met(), true);
+  setDate("2026-12-22");
+  learn("new", all.slice(8, 16));
+  assert.equal(met(), false);                    // 어제 외운 8개의 복습은 남아 있다
+  learn("review", all.slice(0, 8));
+  assert.equal(met(), true);
+});
