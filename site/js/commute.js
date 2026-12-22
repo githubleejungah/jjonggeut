@@ -55,10 +55,47 @@ function itemOf(id) {
 const mineOf = (card) => (card?.mine ? { en: card.mine, ko: card.mine_ko, match: Words.findIn(card.mine, card.text), personal: true } : null);
 
 // 문장으로 물을 수 있는지: 예문의 뜻이나 빈칸 문장 가운데 하나는 있어야 한다
-const hasSentence = (id) => {
-  const s = itemOf(id)?.sentence;
-  return Boolean(s && (s.ko || Words.blank(s.en, s.match)));
-};
+const usable = (s) => Boolean(s && (s.ko || Words.blank(s.en, s.match)));
+const hasSentence = (id) => usable(itemOf(id)?.sentence);
+
+// 섞어 복습에 쓸 예문들 (AC-71): 처음 것은 평소 문장 문제와 같다. 기본 표현은 콘텐츠의 예문도 쓴다
+function sentencesOf(item) {
+  if (!item) return [];
+  const e = item.card?.content_id ? contentById(item.card.content_id)?.expressions?.[item.card.expr] : null;
+  const more = (e?.examples ?? []).map((x) => ({ en: x.en, ko: x.ko, match: Words.findIn(x.en, item.text) }));
+  const seen = new Set();
+  return [item.sentence, ...more].filter((s) => usable(s) && !seen.has(s.en) && seen.add(s.en));
+}
+// 이번 단계에 보여 줄 단어. 섞어 복습이면 고른 예문으로 바꾼다
+function stepItem(st) {
+  const item = st && itemOf(st.id);
+  if (!item || st.kind !== "mix") return item;
+  const list = sentencesOf(item);
+  return { ...item, sentence: list[st.ex] ?? list[0] ?? item.sentence };
+}
+
+// 섞어 복습에 넣을 수 있는 단어 (AC-66, AC-70): 한 번이라도 떠올렸고, 오늘 차례가 아니고, 예문이 있는 것
+// 오래 안 본 것이 앞에 오게 넘긴다
+function mixPool() {
+  const due = new Set(Review.due(Review.getCards()).map((k) => k.id));
+  return Review.getCards()
+    .map((c) => ({ c, rec: Review.get(c.id) }))
+    .filter(({ c, rec }) => rec?.history.length > 0 && !due.has(c.id))
+    .sort((a, b) => a.rec.last_at.localeCompare(b.rec.last_at))
+    .map(({ c, rec }) => ({ id: c.id, day: rec.first_at ?? c.added_at, n: sentencesOf(itemOf(c.id)).length }))
+    .filter((w) => w.n > 0);
+}
+const pickMix = () => Slide.chooseMix(mixPool());
+// '섞어서 더 하기' 버튼. 섞을 단어가 없으면 그리지 않는다 (replaceChildren에 바로 넣으므로 null 대신 빈 글자)
+function mixButton(primary = false) {
+  if (!mixPool().length) return "";
+  return h("div", {},
+    h("button", { class: `btn wide${primary ? " primary" : ""}`, type: "button", onclick: () => {
+      if (Review.getSettings().slide_sound) speech.unlock();
+      if ((location.hash || "#/") === "#/commute/mix") route(); else location.hash = "#/commute/mix";
+    } }, ...withIcon("both", t("mix.go"))),
+    h("p", { class: "muted small center" }, t("mix.desc")));
+}
 
 // 지금 할 수 있는 단어: 차례가 된 복습(due)과 새 단어(fresh).
 // 새 단어는 붙여 넣은 것 먼저, 그다음 아직 카드가 없는 표현 (콘텐츠 고르기 화면의 순서)
@@ -128,16 +165,18 @@ function openCommute() {
   location.hash = "#/commute";
 }
 
-function renderCommute() {
+// mix: '섞어서 더 하기'로 왔다. 멈춘 묶음이 있으면 그것부터 (버리지 않는다)
+function renderCommute(mix = false) {
   renderTopbar(false);
   commuteView.box = h("section", { class: "card slide", "aria-live": "off" });
   app.replaceChildren(h("h2", {}, t("slide.title")), commuteView.box);
   if (Slide.session()) drawPaused();
-  else startBundle();
+  else startBundle(mix);
 }
 
-function startBundle() {
-  const bundle = pickBundle();
+function startBundle(mix = Slide.session()?.kind === "mix") {
+  startedMix = mix;
+  const bundle = mix ? pickMix() : pickBundle();
   if (!bundle) { drawEmpty(); return; }
   Slide.start(bundle);
   playCommute();
@@ -161,7 +200,7 @@ async function runStep(token) {
   while (alive()) {
     const st = Slide.step();
     if (!st) { haltCommute(); drawResults(); return; }
-    const item = itemOf(st.id);
+    const item = stepItem(st);
     if (item) {                                   // 콘텐츠에서 빠진 표현은 건너뛴다
       drawStep(st, item, st.front);
       await phase(st.front, item, st.frontMs);
@@ -266,7 +305,7 @@ const wakeNote = () => h("p", { class: "warn-line small slide-note", hidden: !co
 
 function drawPaused() {
   const st = Slide.step();
-  const item = st && itemOf(st.id);
+  const item = stepItem(st);
   commuteView.box.replaceChildren(
     slideHead(st),
     st.front === "cloze" && item ? sentenceFace(item, false) : h("div", { class: "slide-face" },
@@ -280,20 +319,22 @@ function drawPaused() {
       } }, ...withIcon("play", t("slide.resume"))),
       soundButton()),
     h("p", { class: "center small" },
-      h("button", { class: "text-btn", type: "button", onclick: () => { Slide.abandon(); startBundle(); } }, t("slide.restart"))));
+      h("button", { class: "text-btn", type: "button", onclick: () => { const mix = st.kind === "mix"; Slide.abandon(); startBundle(mix); } }, t("slide.restart"))));
 }
 
 function drawEmpty() {
   const mineOnly = Review.getSettings().mine_only;
   commuteView.box.replaceChildren(
     h("p", {}, t(mineOnly ? "slide.empty.mine" : "slide.empty")),
-    mineOnly ? h("a", { class: "btn primary wide", href: "#/words" }, t("mywords.title"))
-      : h("a", { class: "btn primary wide", href: "#/library" }, t("home.library")));
+    mixButton(true),
+    mineOnly ? h("a", { class: "btn wide", href: "#/words" }, t("mywords.title"))
+      : h("a", { class: "btn wide", href: "#/library" }, t("home.library")));
 }
 
 // 묶음이 끝났다: 단어마다 '나왔다 / 안 나왔다' (AC-13). 누르지 않고 떠나면 홈에서 다시 보여 준다 (AC-15)
+let startedMix = false;      // 결과 없이 끝난 섞어 복습도 '한 묶음 더'가 섞어 복습이 되게
 function drawResults() {
-  if (!Slide.pending().some((p) => itemOf(p.id))) { renderBundleDone(0, false); return; }
+  if (!Slide.pending().some((p) => itemOf(p.id))) { renderBundleDone(0, false, startedMix); return; }
   commuteView.box.replaceChildren(resultList(), h("p", { class: "muted small" }, t("slide.result.later")));
   window.scrollTo(0, 0);
 }
@@ -304,6 +345,7 @@ function resultList() {
   const rows = waiting.map((p) => itemOf(p.id)).filter(Boolean);
   let left = rows.length;
   let bundle = false;          // 이번에 누른 것으로 한 묶음이 끝났는지
+  const mix = waiting.length > 0 && waiting.every((p) => p.kind === "mix");
   const row = (item) => {
     const buttons = h("div", { class: "result-buttons" }, [true, false].map((ok) =>
       h("button", { class: "btn small", type: "button", "aria-label": `${item.text}: ${t(ok ? "slide.yes" : "slide.no")}`,
@@ -311,20 +353,23 @@ function resultList() {
           const before = Review.bundlesToday();
           const rec = Slide.answer(item.id, ok, item.card);
           if (Review.bundlesToday() > before) bundle = true;
+          const kind = waiting.find((p) => p.id === item.id)?.kind;
+          const after = kind === "mix" ? t(ok ? "mix.kept" : "mix.soon") : rec && t("review.in", { d: Review.intervalFor(rec.box) });
           buttons.replaceChildren(h("span", { class: "result-saved small" }, icon(ok ? "check" : "repeat"),
-            t(ok ? "slide.yes" : "slide.no"), rec && ` · ${t("review.in", { d: Review.intervalFor(rec.box) })}`));
+            t(ok ? "slide.yes" : "slide.no"), after && ` · ${after}`));
           left -= 1;
-          if (left === 0) setTimeout(() => { if (buttons.isConnected) renderBundleDone(rows.length, bundle); }, 700);   // 마지막 결과를 볼 틈
+          if (left === 0) setTimeout(() => { if (buttons.isConnected) renderBundleDone(rows.length, bundle, mix); }, 700);   // 마지막 결과를 볼 틈
         } }, t(ok ? "slide.yes" : "slide.no"))));
     return h("li", {}, h("div", { class: "result-word" }, h("b", { lang: "en" }, item.text), h("span", { class: "muted small" }, item.meaning)), buttons);
   };
   return h("div", {}, h("h3", {}, t("slide.result.ask")),
-    waiting.some((p) => p.kind === "sentence") && h("p", { class: "muted small" }, t("slide.result.sentence")),
+    waiting.some((p) => p.kind === "sentence" || p.kind === "mix") && h("p", { class: "muted small" }, t("slide.result.sentence")),
     h("ul", { class: "result-list" }, rows.map(row)));
 }
 
 // 마침 화면: 한 묶음을 마치면 토끼가 간식을 먹고(AC-34), 하루 목표를 처음 이루면 축하한다
-function renderBundleDone(n, bundle) {
+// mix: 섞어 복습을 마쳤다. '한 묶음 더'도 섞어 복습으로
+function renderBundleDone(n, bundle, mix = false) {
   renderTopbar(false);
   const met = Review.goalMet(Review.getCards());
   const firstGoal = met && Review.getSettings().celebrated_on !== Review.today();
@@ -342,8 +387,9 @@ function renderBundleDone(n, bundle) {
       h("p", { class: "muted small" }, t("slide.done.desc"))),
     h("button", { class: "btn primary wide", type: "button", onclick: () => {
       if (Review.getSettings().slide_sound) speech.unlock();
-      go("#/commute")();
-    } }, ...withIcon("arrow", t("slide.more"))),
+      go(mix ? "#/commute/mix" : "#/commute")();
+    } }, ...withIcon("arrow", t(mix ? "mix.more" : "slide.more"))),
+    mix ? "" : mixButton(),
     h("button", { class: "btn wide", type: "button", onclick: go("#/") }, t("back")));
   window.scrollTo(0, 0);
   if (firstGoal && !occ?.solemn) requestAnimationFrame(() => confetti(art, occ?.confetti));

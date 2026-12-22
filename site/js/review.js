@@ -381,6 +381,13 @@ const Review = (() => {
     write("cards", [...cards, ...fresh.map((c) => ({ ...c, added_at: now }))]);
     return fresh.length;
   }
+  // 섞어 복습에서 안 나온 단어 (AC-68): 다음 복습을 내일로 당긴다. 상자는 그대로, 더 이르면 그대로
+  function soon(id) {
+    const rec = get(id);
+    const tomorrow = addDays(today(), 1);
+    if (rec && rec.next_review_at > tomorrow) write(`review:${id}`, { ...rec, next_review_at: tomorrow });
+    return get(id);
+  }
   const isUntried = (id) => get(id)?.history.length === 0;
 
   function setExample(id, mine, mine_ko) {
@@ -515,7 +522,7 @@ const Review = (() => {
     plan, due, counts, makeQuiz, today, addDays, useStore, useClock,
     getLog, ensureLog, stats, exportAll, importAll, planWrap, practice, markWrapped,
     getLoop, saveLoop, markLoopStep, loopToday, getLoopLog, studyDays, studyStreak, markBundle, bundlesToday, goalMet, LOOP_STEPS,
-    getCards, hasCard, addCard, addWords, setExample, removeCard, isUntried, normalizeWord,
+    getCards, hasCard, addCard, addWords, setExample, removeCard, isUntried, soon, normalizeWord,
     INTERVALS, MAINTAIN_BOX,
   };
 })();

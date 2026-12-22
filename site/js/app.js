@@ -601,6 +601,7 @@ function route() {
   else if (hash === "#/rabbits") renderRabbits();
   else if (hash === "#/review") renderReview();
   else if (hash === "#/commute") renderCommute();
+  else if (hash === "#/commute/mix") renderCommute(true);
   else if (hash === "#/words") renderWords();
   else if (hash === "#/link") renderLink();
   else if (hash === "#/story") renderWelcome(1, true);
@@ -635,7 +636,7 @@ const scriptsReady = new Promise((done) => {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", done, { once: true });
   else done();
 });
-Promise.all([getJSON("i18n/ko.json?v=2026122104"), getJSON("data/contents.json?v=2026111222"), scriptsReady])
+Promise.all([getJSON("i18n/ko.json?v=2026122201"), getJSON("data/contents.json?v=2026111222"), scriptsReady])
   .then(([text, data]) => {
     state.text = text;
     state.contents = data.contents ?? [];

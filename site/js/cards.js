@@ -57,7 +57,8 @@ function renderReview() {
         Rabbit.el({ chub: rabbitState().chub, wear: todayOccasion()?.wear, label: t("rabbit.alt") }, "rabbit-art"),
         h("p", {}, cards.length ? t("review.none") : t("review.empty")),
         cards.length > 0 && h("p", { class: "muted small" }, t("review.next", { date: nextDueDate(cards) }))),
-      h("a", { class: "btn primary wide", href: "#/" }, t("back")));
+      mixButton(true),
+      h("a", { class: "btn wide", href: "#/" }, t("back")));
     return;
   }
 
@@ -71,7 +72,8 @@ function renderReview() {
         h("h2", {}, t(firstGoal || Review.goalMet(Review.getCards()) ? "done.goal" : "review.done")),
         h("p", {}, t("review.result", { n: queue.length, right: result.right, again: result.again })),
         h("p", { class: "muted small" }, t("review.after"))),
-      h("a", { class: "btn primary wide", href: "#/" }, t("back")));
+      mixButton(true),
+      h("a", { class: "btn wide", href: "#/" }, t("back")));
     const occ = todayOccasion();
     if (firstGoal && !occ?.solemn) requestAnimationFrame(() => confetti(art, occ?.confetti));
   };
