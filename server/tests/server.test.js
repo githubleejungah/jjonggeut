@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import worker from "../src/index.js";
-import { KEEP_MS, MAX_IN_BOX, saveWords } from "../src/inbox.js";
+import { KEEP_MS, MINE_EVERY_MS, MAX_IN_BOX, saveWords } from "../src/inbox.js";
 import { setToday } from "../src/today.js";
 import { addPerson, call, connect, fakeD1, rows, URL_MCP } from "./helper.js";
 
@@ -231,7 +231,7 @@ test("AC-80, AC-81: 자동 채우기는 묻지 않고 40개까지 담고, 자동
   await fill(some(20, "b"));
   const last = await fill(some(20, "c"));
   assert.match(textOf(last), /1개 저장함: c0/);
-  assert.match(textOf(last), /자동 채우기는 40개까지/);
+  assert.match(textOf(last), /한 번에 40개까지/);
   assert.equal((await fill(some(3, "d"))).isError, true);
   assert.deepEqual([0, 1].map((a) => rows(db).filter((r) => r.auto === a).length), [1, 40]);
   await save(client, [{ word: "a0", ko: "새 뜻" }]);                              // 직접 저장하면 자동 표시가 없어진다
@@ -241,12 +241,52 @@ test("AC-80, AC-81: 자동 채우기는 묻지 않고 40개까지 담고, 자동
 test("AC-82: 쫑긋을 연 지 7일이 지났거나 연 적이 없으면 자동 채우기는 0개, 직접 저장은 된다", async () => {
   const db = fakeD1(); const me = await addPerson(db);
   const now = Date.now();
-  assert.match((await saveWords(db, me.id, [PACKED], now, true)).error, /쉬어요/);
+  assert.match((await saveWords(db, me.id, [PACKED], now, "auto")).error, /쉬어요/);
   await setToday(db, me.id, [], now - 7 * DAY_MS);
-  assert.match((await saveWords(db, me.id, [PACKED], now, true)).error, /쉬어요/);
+  assert.match((await saveWords(db, me.id, [PACKED], now, "auto")).error, /쉬어요/);
   assert.equal(rows(db).length, 0);
   await setToday(db, me.id, [], now - 7 * DAY_MS + 1000);
-  assert.deepEqual((await saveWords(db, me.id, [PACKED], now, true)).saved, ["packed"]);
+  assert.deepEqual((await saveWords(db, me.id, [PACKED], now, "auto")).saved, ["packed"]);
   const other = await addPerson(db);
   assert.deepEqual((await saveWords(db, other.id, [PACKED], now)).saved, ["packed"]);
+});
+
+test("AC-86, AC-87: 대화할 때 [내 말]을 7일에 한 번, 10개까지 담는다", async () => {
+  const db = fakeD1(); const me = await addPerson(db);
+  const client = await connect(db, me.key);
+  const today = async () => textOf(await client.callTool({ name: "get_today_words", arguments: {} }));
+  const mine = (words) => client.callTool({ name: "save_words", arguments: { words, mine: true } });
+  assert.doesNotMatch(await today(), /아직 0개/);                                 // 쫑긋을 연 적이 없으면 채우라고 하지 않는다
+  assert.match(textOf(await mine(some(1, "x"))), /쉬어요/);
+  await setToday(db, me.id, ["late"]);
+  assert.match(await today(), /이번 주 \[내 말\]은 아직 0개/);
+  assert.match(textOf(await save(client, [PACKED])), /1개 저장함: packed[^]*아직 0개/);
+  for (const p of ["a", "b"]) await client.callTool({ name: "save_words", arguments: { words: some(20, p), auto: true } });
+  const r = textOf(await mine([PACKED, ...some(12, "m")]));                       // 자동으로 온 40개가 차 있어도 [내 말]은 들어간다
+  assert.match(r, /10개 저장함: m0/);
+  assert.match(r, /m10 \(한 번에 10개까지\)/);
+  assert.doesNotMatch(r, /아직 0개/);
+  assert.equal(rows(db).filter((x) => x.word.startsWith("m") && x.auto === 1).length, 10);
+  assert.doesNotMatch(await today(), /아직 0개/);
+  assert.match(textOf(await mine(some(3, "n"))), /이미 채웠어요/);
+  const now = Date.now();
+  assert.equal((await saveWords(db, me.id, some(1, "n"), now + MINE_EVERY_MS - 60_000, "mine")).saved.length, 0);
+  await setToday(db, me.id, ["late"], now + MINE_EVERY_MS);
+  assert.deepEqual((await saveWords(db, me.id, some(1, "n"), now + MINE_EVERY_MS + 60_000, "mine")).saved, ["n0"]);
+});
+
+test("AC-83, AC-86: [내 말] 채우기 설명에 묻지 않기, 지어내지 않기, 회사 일 빼기가 있다", async () => {
+  const db = fakeD1(); const me = await addPerson(db);
+  const { tools } = await (await connect(db, me.key)).listTools();
+  const { description } = tools[0].inputSchema.properties.mine;
+  for (const must of ["최대 10개", "묻지 않는다", "지어내지 않는다", "회사 이름", "회사 안의 일", "검색할 수 없으면 하지 않는다"]) assert.ok(description.includes(must), must);
+});
+
+test("[내 말]을 물어보지 못해도 저장과 오늘 단어는 그대로 된다", async () => {
+  const db = fakeD1(); const me = await addPerson(db);
+  await setToday(db, me.id, ["late"]);
+  const client = await connect(db, me.key);
+  db.raw.exec("ALTER TABLE people DROP COLUMN mine_at");
+  assert.match(textOf(await save(client, [PACKED])), /1개 저장함: packed$/);
+  assert.match(textOf(await client.callTool({ name: "get_today_words", arguments: {} })), /- late$/);
 });

@@ -28,7 +28,7 @@ test("AC-43, AC-44: 쫑긋이 보낸 단어를 클로드가 한 번에 날짜와
   assert.equal((await put(db, me.app, { words: ["packed", "give out"] })).status, 200);
   const text = await askClaude(db, me.claude);
   assert.match(text, new RegExp(`${dayOf(Date.now())} \\(오늘\\)`));
-  assert.match(text, /단어 2개:\n- packed\n- give out$/);
+  assert.match(text, /단어 2개:\n- packed\n- give out\n\n이번 주/);
 });
 
 test("다시 보내면 통째로 바뀐다. 빈 목록이면 예전 단어가 남지 않는다", async () => {

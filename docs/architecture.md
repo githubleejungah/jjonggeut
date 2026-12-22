@@ -52,6 +52,7 @@ flowchart LR
 | `js/speech.js` | 문장 읽기와 휴대폰 고장 대비 | 기기 안 음성만 쓰는 선택을 더한다(4절) | 2 |
 | `js/cards.js` | 복습 화면 | `cardInfo`가 붙여 넣은 단어도 읽게 한다. 개인 예문을 먼저 보여 준다 | 2 |
 | `js/slide.js`, `js/commute.js` | 섞어서 더 하기 | 묶음 종류 `mix`. 단어 고르기는 `slide.js`의 `chooseMix`, 예문 목록과 버튼은 `commute.js` | 3-5 |
+| `server/src/inbox.js`, `server/src/mcp.js` | 대화할 때 [내 말] 채우기 | 서버가 때를 재고 도구의 답에 한 줄을 덧붙인다. 쫑긋은 바꾸지 않는다 | 3-9 |
 | `server/src/inbox.js`, `js/link.js`, `js/words.js` | 매주 자동 채우기 | 서버가 개수와 쉬는 주를 정하고 `auto`를 표시한다. 쫑긋은 그 표시를 보고 글자가 같은 것을 거른다 | 3-8 |
 | `js/words.js`, `js/commute.js` | 맞춰 보기 | 보기 4개는 `words.js`의 `choices`가 만들고 화면은 `commute.js`의 `resultList`가 그린다. 맞춰 본 결과는 `review.js`의 `record`가 `pick`으로 남긴다 | 3-7 |
 | `js/slide.js`, `js/commute.js` | 문장으로 복습하기 | 묶음 종류 `sentence`와 빈칸 문장 화면을 더한다. 묻는 방식은 `slide.js`가 고르고 화면은 `commute.js`가 그린다 | 3-2-1 |
