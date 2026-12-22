@@ -20,17 +20,19 @@ const INSTRUCTIONS = `쫑긋은 이동 중에 영어 단어를 외우는 앱이�
 2. 찾은 것이 모자라면 남은 수만큼 원어민이 일과 일상에서 자주 쓰는 표현으로 채우고 [자주 쓰는 표현]을 붙인다. 지난 대화를 볼 수 없으면 그렇다고 한 번 말하고 이것으로만 채운다.
 3. 영어는 미국에서 실제로 쓰는 자연스러운 말로 쓴다. 교과서 말투를 피한다.
 4. 번호, 출처 표시, 영어, 짧은 뜻, 짧은 예문을 붙여 후보 목록을 보여 준다.
-5. 사용자가 고르기 전에는 하나도 저장하지 않는다. 고르면 save_words로 20개씩 나눠 저장한다.`;
+5. 사용자가 고르기 전에는 하나도 저장하지 않는다. 고르면 save_words로 20개씩 나눠 저장한다.
+
+사용자가 매주 돌게 예약해 둔 '쫑긋 자동 채우기'일 때만 5번을 건너뛴다. 고르기를 묻지 않고 save_words에 auto: true를 넣어 20개씩 두 번, 40개까지 저장한다. 사용자와 직접 대화할 때는 auto를 쓰지 않는다.`;
 
 const text = (description) => ({ type: "string", description });
 const TOOLS = [{
   name: "save_words",
   title: "쫑긋에 단어 저장",
-  description: "사용자가 저장하라고 한 영어 단어를 쫑긋에 담는다. 같은 단어를 다시 보내면 새 내용으로 바뀐다. 표현 채우기를 부탁받았으면 후보를 먼저 보여 주고, 사용자가 고른 것만 저장한다.",
+  description: "사용자가 저장하라고 한 영어 단어를 쫑긋에 담는다. 같은 단어를 다시 보내면 새 내용으로 바뀐다. 표현 채우기를 부탁받았으면 후보를 먼저 보여 주고, 사용자가 고른 것만 저장한다. 사용자가 예약해 둔 자동 채우기는 묻지 않고 auto: true로 저장한다.",
   inputSchema: {
     type: "object",
     required: ["words"],
-    properties: { words: { type: "array", minItems: 1, maxItems: MAX_AT_ONCE, items: {
+    properties: { auto: { type: "boolean", description: "사용자가 예약해 둔 매주 자동 채우기일 때만 true. 대화 중에 저장할 때는 넣지 않는다" }, words: { type: "array", minItems: 1, maxItems: MAX_AT_ONCE, items: {
       type: "object",
       required: ["word", "ko"],
       properties: {
@@ -60,7 +62,7 @@ const say = (message, isError = false) => ({ content: [{ type: "text", text: mes
 async function saveTool(args, { db, personId }) {
   if (!Array.isArray(args?.words) || !args.words.length) return say("저장할 단어가 없어요. words에 단어를 넣어 주세요.", true);
   let result;
-  try { result = await saveWords(db, personId, args.words); }
+  try { result = await saveWords(db, personId, args.words, Date.now(), args.auto === true); }
   catch { return say("지금은 저장하지 못했어요. 잠시 뒤에 다시 해 주세요.", true); }     // 안쪽 오류 글은 내보내지 않는다
   if (result.error) return say(result.error, true);
   const lines = [];
@@ -99,7 +101,7 @@ export async function mcp(request, who) {
     return reply({ id, result: {
       protocolVersion: VERSIONS.includes(params?.protocolVersion) ? params.protocolVersion : VERSIONS[0],
       capabilities: { tools: {} },
-      serverInfo: { name: "jjonggeut", title: "쫑긋", version: "1.2.0" },
+      serverInfo: { name: "jjonggeut", title: "쫑긋", version: "1.3.0" },
       instructions: INSTRUCTIONS,
     } });
   }

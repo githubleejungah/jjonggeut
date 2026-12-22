@@ -33,18 +33,21 @@ const Words = ((Review) => {
   //   example  이미 담았지만 개인 예문이 비어 있다 → 예문만 채운다
   //   new      새로 담는다. 콘텐츠의 표현과 같은 글자, 같은 뜻이면 그 표현으로 담는다
   // 글자가 같아도 뜻이 겹치지 않으면 다른 단어로 본다 (AC-72): tear up 찢다 / tear up 눈물이 나다
+  // 매주 자동 채우기로 온 것(row.auto)은 글자만 같아도 이미 있는 것으로 본다 (AC-85): 클로드가 뜻을 매번 조금씩 다르게 적는다
   // expressions: [{ id, content_id, expr, text, ko }]  콘텐츠의 표현 전체
   function sort(rows, expressions) {
     const key = Review.normalizeWord;
     const find = finder(expressions);
     const exprs = new Map(expressions.map((e) => [key(e.text), e]));
     const taken = new Set(Review.getCards().map((c) => c.id));
+    const texts = new Set(Review.getCards().map((c) => key(c.text)));
     const inPaste = new Map();                          // 이 글에서 이미 본 글자 → 그 뜻들
     return rows.map((row) => {
       if (row.missing.length) return { ...row, state: "bad" };
       const k = key(row.word);
       const card = find(row.word, row.ko);
       const expr = !card && exprs.get(k);
+      if (row.auto && !card && (texts.has(k) || inPaste.has(k) || (expr && !sameSense(row.ko, expr.ko)))) return { ...row, state: "have" };
       const mine = { mine: row.en || undefined, mine_ko: (row.en && row.en_ko) || undefined };
       const own = taken.has(`w:${k}`) ? `w:${k}|${key(row.ko)}` : `w:${k}`;      // 같은 글자의 내 단어가 이미 있으면 뜻을 붙인다
       const fresh = expr && sameSense(row.ko, expr.ko) ? { ...expr, ...mine }

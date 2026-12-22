@@ -2,6 +2,9 @@
 export const MAX_AT_ONCE = 20;
 export const MAX_IN_BOX = 500;
 export const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+// 매주 자동 채우기 (AC-80, AC-82)
+export const AUTO_MAX = 40;
+export const AUTO_REST_MS = 7 * 24 * 60 * 60 * 1000;
 
 const FIELDS = [
   { name: "word", label: "단어", max: 80, must: true },
@@ -34,26 +37,43 @@ export function check(item) {
 }
 
 // 담을 수 있는 것만 담고, 못 담은 것은 이유를 돌려준다 (AC-35, AC-36, AC-51)
-export async function saveWords(db, personId, items, now = Date.now()) {
+// auto: 매주 자동 채우기. 직접 저장한 단어를 덮어쓰지 않고, 40개까지만, 쫑긋을 7일 안에 열었을 때만 담는다
+export async function saveWords(db, personId, items, now = Date.now(), auto = false) {
   if (items.length > MAX_AT_ONCE) return { saved: [], refused: [], error: `한 번에 ${MAX_AT_ONCE}개까지 담을 수 있어요. 나눠서 보내 주세요.` };
   const checked = items.map(check);
   const good = new Map(checked.filter((c) => !c.problems.length).map((c) => [keyOf(c.row.word), c.row]));
   const refused = checked.filter((c) => c.problems.length).map((c) => ({ word: c.row.word, problems: c.problems }));
   if (!good.size) return { saved: [], refused };
 
+  if (auto) {
+    const seen = await db.prepare("SELECT sent_at FROM today WHERE person_id = ?").bind(personId).first();
+    if (!seen || now - seen.sent_at >= AUTO_REST_MS) {
+      return { saved: [], refused: [], error: "쫑긋을 연 지 7일이 지나서 이번 주 자동 채우기는 쉬어요. 다시 시도하지 말고 여기서 끝내 주세요." };
+    }
+    const { results } = await db.prepare("SELECT word_key, auto FROM inbox WHERE person_id = ?").bind(personId).all();
+    for (const { word_key: key } of results) {
+      if (good.has(key)) { refused.push({ word: good.get(key).word, problems: ["우편함에 이미 있음"] }); good.delete(key); }
+    }
+    const room = AUTO_MAX - results.filter((r) => r.auto).length;
+    for (const key of [...good.keys()].slice(Math.max(room, 0))) {
+      refused.push({ word: good.get(key).word, problems: [`자동 채우기는 ${AUTO_MAX}개까지`] }); good.delete(key);
+    }
+    if (!good.size) return { saved: [], refused };
+  }
+
   const { n } = await db.prepare("SELECT COUNT(*) AS n FROM inbox WHERE person_id = ?").bind(personId).first();
   if (n + good.size > MAX_IN_BOX) return { saved: [], refused: [], error: "우편함이 가득 찼어요. 쫑긋을 한 번 열면 비워져요." };
 
   // 같은 단어가 다시 오면 새 번호로 바꿔 넣는다. 쫑긋이 예전 번호를 지워도 새 예문은 남는다
-  const put = db.prepare("INSERT OR REPLACE INTO inbox (person_id, word_key, word, ipa, ko, en, en_ko, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
-  await db.batch([...good].map(([key, r]) => put.bind(personId, key, r.word, r.ipa, r.ko, r.en, r.en_ko, now)));
+  const put = db.prepare("INSERT OR REPLACE INTO inbox (person_id, word_key, word, ipa, ko, en, en_ko, created_at, auto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  await db.batch([...good].map(([key, r]) => put.bind(personId, key, r.word, r.ipa, r.ko, r.en, r.en_ko, now, auto ? 1 : 0)));
   return { saved: [...good.values()].map((r) => r.word), refused };
 }
 
 // 쫑긋이 받아 간다. 지우는 것은 쫑긋이 기기에 담은 것을 확인한 뒤다
 export const PAGE = 100;
 export async function waiting(db, personId) {
-  const { results } = await db.prepare("SELECT id, word, ipa, ko, en, en_ko FROM inbox WHERE person_id = ? ORDER BY id LIMIT ?")
+  const { results } = await db.prepare("SELECT id, word, ipa, ko, en, en_ko, auto FROM inbox WHERE person_id = ? ORDER BY id LIMIT ?")
     .bind(personId, PAGE).all();
   return results;
 }

@@ -62,9 +62,11 @@ const Link = ((Review, Words) => {
   }
 
   // 기기에 잘 담겼는지 저장소를 다시 읽어 본다. 글자와 뜻이 같은 카드를 찾는다 (AC-72)
-  function kept(rows, expressions) {
+  // 자동으로 온 것 가운데 글자가 같아서 거른 것은 담을 것이 없으니 받은 것으로 본다 (AC-85)
+  function kept(rows, sorted, expressions) {
     const find = Words.finder(expressions);
-    return rows.filter((r) => {
+    return rows.filter((r, i) => {
+      if (r.auto && sorted[i].state === "have") return true;
       const card = find(r.word, r.ko);
       return card && Review.get(card.id) && (!r.en || card.mine);
     });
@@ -84,12 +86,12 @@ const Link = ((Review, Words) => {
     if (!data.words.length) return { state: "ok", words: [] };
 
     const text = (s) => (typeof s === "string" ? s : "");
-    const rows = data.words.map((w) => ({ id: w.id, word: text(w.word), ipa: text(w.ipa), ko: text(w.ko), en: text(w.en), en_ko: text(w.en_ko) }))
+    const rows = data.words.map((w) => ({ id: w.id, word: text(w.word), ipa: text(w.ipa), ko: text(w.ko), en: text(w.en), en_ko: text(w.en_ko), auto: Boolean(w.auto) }))
       .map((w) => ({ ...w, missing: [!/[A-Za-z]/.test(w.word) && "word", !w.ko && "meaning"].filter(Boolean) }));
     // sort가 id를 카드 번호로 바꿀 수 있어 우편함 번호는 빼고 넘긴다. 붙여 넣은 단어와 같은 규칙이다 (AC-19)
     const sorted = Words.sort(rows.map(({ id, ...row }) => row), expressions);
     Words.save(sorted);
-    const good = new Set(kept(rows, expressions));
+    const good = new Set(kept(rows, sorted, expressions));
     if (good.size) await ask("POST", "/api/inbox/ack", { key, body: { ids: [...good].map((r) => r.id) } });   // 못 닿으면 다음에 또 오고, 두 번 담기지 않는다
     return {
       state: rows.some((r) => !r.missing.length && !good.has(r)) ? "full" : "ok",

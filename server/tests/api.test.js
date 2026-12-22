@@ -68,7 +68,7 @@ test("AC-39: 받은 뒤 확인한 단어만 지운다", async () => {
   const db = fakeD1(); const me = await addPerson(db); const key = await phone(db, me);
   await saveWords(db, me.id, WORDS);
   const { words } = await (await ask(db, "GET", "/api/inbox", { key })).json();
-  assert.deepEqual(words.map(({ id, ...w }) => w), [WORDS[0], { word: "late", ipa: "", ko: "늦은", en: "", en_ko: "" }]);
+  assert.deepEqual(words.map(({ id, ...w }) => w), [{ ...WORDS[0], auto: 0 }, { word: "late", ipa: "", ko: "늦은", en: "", en_ko: "", auto: 0 }]);
   assert.equal(rows(db).length, 2);                                        // 주기만 해서는 지우지 않는다
   assert.equal((await ask(db, "POST", "/api/inbox/ack", { key, body: { ids: [words[0].id] } })).status, 200);
   assert.deepEqual(rows(db).map((r) => r.word), ["late"]);
