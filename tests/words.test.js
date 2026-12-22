@@ -62,7 +62,7 @@ test("AC-19: 이미 담은 단어는 새 카드 0장 (대소문자·빈칸 차�
   fresh();
   paste(LINE);
   assert.deepEqual(paste(" Delayed  | | 늦은 | Other. | 다른 문장"), { added: 0, filled: 0 });
-  assert.deepEqual(paste("on time | | 제시간에\nOn  Time | | 제때"), { added: 1, filled: 0 });
+  assert.deepEqual(paste("on time | | 제시간에\nOn  Time | | 제시간에 맞춰"), { added: 1, filled: 0 });
   assert.equal(Review.getCards().length, 2);
   assert.equal(Review.getCards()[0].mine, "My train was delayed this morning.");
 });
@@ -144,4 +144,40 @@ test("AC-57: 빈칸 문장. 여러 번 나오면 모두 가리고, 못 찾으면
   assert.equal(Words.blank("Hello.", undefined), null);
   assert.equal(Words.blank("Packed again. It's packed!", "Packed"), "____ again. It's ____!");
   assert.equal(Words.blank("The article is about art.", "art"), "The article is about ____.");
+});
+
+/* ---------- 글자는 같고 뜻이 다른 단어 (AC-72) ---------- */
+const TEAR = [{ id: "c:1", content_id: "c", expr: 1, text: "tear up", ko: "(종이를) 찢어 버리다" }];
+
+test("AS-32: 괄호 풀이와 흔한 끝말을 빼고 한글 글자가 하나라도 같으면 같은 뜻", () => {
+  assert.equal(Words.sameSense("찢다", "(종이를) 찢어 버리다"), true);
+  assert.equal(Words.sameSense("눈물이 핑 돌다", "(종이를) 찢어 버리다"), false);
+  assert.equal(Words.sameSense("나눠 주다", "(여러 사람에게) 나눠 주다"), true);
+  assert.equal(Words.sameSense("(기계가) 고장 나다", "(여러 사람에게) 나눠 주다"), false);
+  assert.equal(Words.sameSense("늦은", "늦어진"), true);
+  assert.equal(Words.sameSense("", "찢다"), true);                    // 견줄 글자가 없으면 같은 뜻으로
+});
+
+test("AC-72: 뜻이 다르면 기존 카드에 예문을 붙이지 않고 새 카드를 만든다", () => {
+  fresh();
+  Review.addCard({ ...TEAR[0] }, "close");
+  const cry = "tear up | | 눈물이 핑 돌다 | I might tear up at the photos. | 사진을 보면 눈물이 날지도 몰라요.";
+  assert.deepEqual(Words.save(Words.sort(Words.parse(cry), TEAR)), { added: 1, filled: 0 });
+  const cards = Review.getCards();
+  assert.equal(cards.find((c) => c.id === "c:1").mine, undefined);       // 찢다 카드는 그대로
+  const mine = cards.find((c) => c.id === "w:tear up");
+  assert.equal(mine.ko, "눈물이 핑 돌다");
+  assert.equal(mine.mine, "I might tear up at the photos.");
+  // 같은 뜻이면 예전처럼 예문만 채운다
+  assert.deepEqual(Words.save(Words.sort(Words.parse("tear up | | 찢다 | He tore up the note."), TEAR)), { added: 0, filled: 1 });
+  assert.equal(Review.getCards().find((c) => c.id === "c:1").mine, "He tore up the note.");
+  // 다시 와도 두 번 담지 않는다
+  assert.deepEqual(Words.save(Words.sort(Words.parse(cry), TEAR)), { added: 0, filled: 0 });
+});
+
+test("AC-72: 아직 카드가 아닌 기본 표현과 뜻이 다르면 내 단어로, 같은 글에 두 뜻이 있으면 둘 다 담는다", () => {
+  fresh();
+  const rows = Words.sort(Words.parse("tear up | | 눈물이 핑 돌다\ntear up | | 찢다\ntear up | | 울컥하다"), TEAR);
+  assert.deepEqual(rows.map((r) => [r.state, r.card?.id]), [["new", "w:tear up"], ["new", "c:1"], ["new", "w:tear up|울컥하다"]]);
+  assert.equal(rows[1].card.ko, undefined);                           // 기본 표현의 뜻은 콘텐츠가 정본
 });

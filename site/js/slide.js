@@ -9,6 +9,7 @@
      5~7  뜻 → 4초 → 단어 (복습은 마지막 바퀴에서 예문까지 읽는다)
      간격이 7일 이상인 복습은 따로 묶어 3바퀴: 예문 뜻과 빈칸 문장 → 6초 → 문장 전체
      섞어 복습(mix)도 같은 3바퀴. 배운 날이 다른 단어끼리 묶는다
+     문장 시간은 영어 문장 길이에 맞춘다 (sentenceMs, AC-73, 74)
    저장
      jg:v1:slide = { session: { kind, ids, orders, lap, pos, started_at } | null,
                      pending: [{ id, kind, at, b }], seq }   ← 묶음은 끝났지만 결과를 안 누른 단어 (b: 묶음 번호)
@@ -57,6 +58,13 @@ const Slide = ((Review) => {
       orders.push(order);
     }
     return orders;
+  }
+
+  // 문장 문제 시간 (AC-73, AC-74): 문제 5초 + 단어마다 0.4초(7~11초), 답 3초 + 0.2초(5~7초)
+  const between = (lo, x, hi) => Math.min(Math.max(x, lo), hi);
+  function sentenceMs(en = "") {
+    const n = en.split(/\s+/).filter((w) => /[A-Za-z]/.test(w)).length;
+    return { frontMs: between(7000, 5000 + 400 * n, 11000), backMs: between(5000, 3000 + 200 * n, 7000) };
   }
 
   const clampSize = (n) => Math.min(Math.max(Math.round(Number(n)) || 8, MIN_SIZE), MAX_SIZE);
@@ -181,7 +189,7 @@ const Slide = ((Review) => {
     return tidy(text.replace(/\([^)]*\)/g, " ")) || tidy(text);
   }
 
-  return { LAPS, MIN_SIZE, MAX_SIZE, makeOrders, clampSize, choose, chooseMix, start, session, abandon, step, advance,
+  return { LAPS, MIN_SIZE, MAX_SIZE, makeOrders, clampSize, sentenceMs, choose, chooseMix, start, session, abandon, step, advance,
     pending, answer, forget, sayEn, sayKo };
 })(typeof module !== "undefined" ? require("./review.js") : Review);
 

@@ -335,3 +335,10 @@ test("AC-67, AC-68: 나왔다는 날짜 그대로, 안 나왔다는 내일로 �
   assert.equal(Review.bundlesToday(), bundles);
   assert.equal(Slide.pending().length, 0);
 });
+
+test("AC-73, AC-74: 문장 시간은 길이에 맞춘다. 문제 7~11초, 답 5~7초", () => {
+  assert.deepEqual(Slide.sentenceMs("Hi."), { frontMs: 7000, backMs: 5000 });
+  assert.deepEqual(Slide.sentenceMs("I am ready to take on anything she gives me."), { frontMs: 9000, backMs: 5000 });
+  assert.deepEqual(Slide.sentenceMs("one two three four five six seven eight nine ten eleven twelve"), { frontMs: 9800, backMs: 5400 });
+  assert.deepEqual(Slide.sentenceMs("a ".repeat(30)), { frontMs: 11000, backMs: 7000 });
+});
