@@ -110,7 +110,26 @@ const Words = ((Review) => {
     return out === sentence ? null : out;
   }
 
-  return { parse, sort, save, findIn, blank, sameSense, finder };
+  // 맞춰 보기의 보기 (AC-75, AC-77, AC-79, AS-33): 맞는 뜻 1개와 틀린 뜻 최대 3개를 섞어 준다
+  //   word: { text, ko }, pool: [{ text, ko }]  틀린 뜻을 뽑을 단어들
+  //   글자가 같거나 뜻이 겹치는 단어는 뺀다 (맞는 답이 둘이 되지 않게). 같은 종류에서 먼저 뽑는다
+  //   틀린 뜻이 하나도 없으면 null: 묻지 않는다
+  const senseKind = ({ text, ko }) => {
+    if (/[.?!]$/.test(text.trim())) return "sentence";
+    return /다$/.test(ko.replace(/\([^)]*\)/g, " ").trim()) ? "action" : "other";      // 동작이나 상태 / 이름 같은 나머지
+  };
+  function choices(word, pool, rnd = Math.random) {
+    const key = Review.normalizeWord;
+    const seen = new Set();
+    const wrong = pool.filter((w) => w.ko && key(w.text) !== key(word.text) && !sameSense(w.ko, word.ko)
+      && !seen.has(w.ko) && seen.add(w.ko));
+    const same = (w) => senseKind(w) === senseKind(word);
+    const picks = [...Review.shuffle(wrong.filter(same), rnd), ...Review.shuffle(wrong.filter((w) => !same(w)), rnd)].slice(0, 3);
+    if (!picks.length) return null;
+    return Review.shuffle([{ ko: word.ko, correct: true }, ...picks.map((w) => ({ ko: w.ko, correct: false }))], rnd);
+  }
+
+  return { parse, sort, save, findIn, blank, sameSense, finder, choices };
 })(typeof module !== "undefined" ? require("./review.js") : Review);
 
 if (typeof module !== "undefined") module.exports = Words;

@@ -181,3 +181,47 @@ test("AC-72: 아직 카드가 아닌 기본 표현과 뜻이 다르면 내 단�
   assert.deepEqual(rows.map((r) => [r.state, r.card?.id]), [["new", "w:tear up"], ["new", "c:1"], ["new", "w:tear up|울컥하다"]]);
   assert.equal(rows[1].card.ko, undefined);                           // 기본 표현의 뜻은 콘텐츠가 정본
 });
+
+const POOL = [
+  { text: "take on", ko: "(일·책임을) 맡다" }, { text: "throw away", ko: "버리다" }, { text: "find out", ko: "알아내다, 확인하다" },
+  { text: "check in", ko: "투숙 절차를 밟다" }, { text: "boarding pass", ko: "탑승권" }, { text: "I knew it!", ko: "그럴 줄 알았어!" },
+  { text: "Here you go.", ko: "여기 있어요." }, { text: "That sounds great.", ko: "좋네요." }, { text: "What should I do?", ko: "어떻게 해야 하죠?" },
+];
+const many = (word, pool) => Array.from({ length: 200 }, () => Words.choices(word, pool));
+
+test("AC-75: 보기는 4개, 맞는 뜻은 그 가운데 1개, 겹치는 보기는 없다", () => {
+  const word = { text: "give out", ko: "(여러 사람에게) 나눠 주다" };
+  const places = new Set();
+  for (const list of many(word, POOL)) {
+    assert.equal(list.length, 4);
+    assert.deepEqual(list.filter((o) => o.correct).map((o) => o.ko), [word.ko]);
+    assert.equal(new Set(list.map((o) => o.ko)).size, 4);
+    places.add(list.findIndex((o) => o.correct));
+  }
+  assert.equal(places.size, 4);                       // 맞는 뜻의 자리가 고정되지 않는다
+});
+
+test("AC-77: 글자가 같은 다른 뜻과, 뜻이 겹치는 단어는 오답 보기에 없다", () => {
+  const word = { text: "tear up", ko: "(종이를) 찢어 버리다" };
+  const pool = [...POOL, { text: "Tear  up", ko: "눈물이 핑 돌다" }, { text: "rip", ko: "찢다" }];
+  for (const list of many(word, pool)) {
+    const wrong = list.filter((o) => !o.correct).map((o) => o.ko);
+    assert.equal(wrong.length, 3);
+    for (const ko of ["눈물이 핑 돌다", "찢다", "버리다"]) assert.ok(!wrong.includes(ko), ko);
+  }
+});
+
+test("AS-33: 오답은 같은 종류에서 먼저 뽑고, 모자라면 나머지에서 채운다", () => {
+  const sentences = ["그럴 줄 알았어!", "여기 있어요.", "좋네요.", "어떻게 해야 하죠?"];
+  for (const list of many({ text: "Wish me luck.", ko: "행운을 빌어 줘요." }, POOL)) {
+    assert.ok(list.every((o) => o.correct || sentences.includes(o.ko)));
+  }
+  assert.equal(Words.choices({ text: "reservation number", ko: "예약 번호" }, POOL).length, 4);   // 같은 종류는 탑승권 하나뿐
+});
+
+test("AC-79: 오답으로 쓸 뜻이 모자라면 있는 만큼만, 없으면 묻지 않는다", () => {
+  const word = { text: "give out", ko: "나눠 주다" };
+  assert.equal(Words.choices(word, POOL.slice(0, 2)).length, 3);
+  assert.equal(Words.choices(word, [word]), null);
+  assert.equal(Words.choices(word, []), null);
+});
