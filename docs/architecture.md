@@ -53,6 +53,7 @@ flowchart LR
 | `js/cards.js` | 복습 화면 | `cardInfo`가 붙여 넣은 단어도 읽게 한다. 개인 예문을 먼저 보여 준다 | 2 |
 | `js/slide.js`, `js/commute.js` | 섞어서 더 하기 | 묶음 종류 `mix`. 단어 고르기는 `slide.js`의 `chooseMix`, 예문 목록과 버튼은 `commute.js` | 3-5 |
 | `js/speak.js` | 문장으로 말하기 | 뽑기와 순서는 화면 없는 `Speak`, 예문 목록은 `commute.js`의 `sentencesOf`를 같이 쓴다. 복습 기록은 바꾸지 않는다 | 3-10 |
+| `js/garden.js`, `js/app.js` | 토끼의 당근밭 | 단계 세기는 화면 없는 `Garden`. 저장하지 않고 복습 기록에서 그때그때 센다 | 3-11 |
 | `server/src/inbox.js`, `server/src/mcp.js` | 대화할 때 [내 말] 채우기 | 서버가 때를 재고 도구의 답에 한 줄을 덧붙인다. 쫑긋은 바꾸지 않는다 | 3-9 |
 | `server/src/inbox.js`, `js/link.js`, `js/words.js` | 매주 자동 채우기 | 서버가 개수와 쉬는 주를 정하고 `auto`를 표시한다. 쫑긋은 그 표시를 보고 글자가 같은 것을 거른다 | 3-8 |
 | `js/words.js`, `js/commute.js` | 맞춰 보기 | 보기 4개는 `words.js`의 `choices`가 만들고 화면은 `commute.js`의 `resultList`가 그린다. 맞춰 본 결과는 `review.js`의 `record`가 `pick`으로 남긴다 | 3-7 |

@@ -422,7 +422,7 @@ function renderProgress() {
   const contents = state.contents.filter((c) => c.reviewed);
   const touched = contents.filter((c) => c.scenes.some((_, k) => Review.getLoop(sceneKey(c, k)).updated_at));
   if (!days.length && !cards.length) {
-    app.replaceChildren(h("h2", {}, t("progress.title")), h("p", { class: "muted" }, t("progress.empty")),
+    app.replaceChildren(h("h2", {}, t("progress.title")), gardenCard(cards), h("p", { class: "muted" }, t("progress.empty")),
       h("button", { class: "btn primary wide", type: "button", onclick: openCommute }, ...withIcon("walk", t("home.commute"))));
     return;
   }
@@ -485,6 +485,7 @@ function renderProgress() {
 
   app.replaceChildren(...[
     h("h2", {}, t("progress.title")),
+    gardenCard(cards),
     h("div", { class: "stat-row" },
       stat(t("progress.days"), t("progress.unit.day", { n: days.length })),
       stat(t("progress.streak"), t("progress.unit.day", { n: Review.studyStreak() })),
@@ -495,21 +496,24 @@ function renderProgress() {
           } }, h("span", { class: "stat-num" }, t("progress.unit.card", { n: cards.length })), h("span", { class: "muted small" }, t("progress.cards")))
         : stat(t("progress.cards"), t("progress.unit.card", { n: 0 }))),
     h("section", { class: "card" }, h("h3", {}, t("progress.calendar")), cal),
-    cardsSection,                    // 단어가 먼저, 대화 진도와 요지는 그 아래 (2026-12-20)
-    touched.length > 0 && h("section", { class: "card" }, h("h3", {}, t("progress.scenes")),
+    cardsSection,
+    // 대화 듣기에서 나온 기록은 맨 아래 접힌 칸 하나에 둔다 (AC-99)
+    touched.length > 0 && h("details", { class: "card talk-log" },
+      h("summary", {}, t("progress.talk")),
+      h("h3", {}, t("progress.scenes")),
       touched.map((c) => h("a", { class: "progress-line", href: `#/loop/${c.id}/${firstOpenScene(c) + 1}` },
         h("span", {}, h("b", {}, c.title_ko), " ",
           h("span", { class: "muted small" }, t("progress.scene.line", { n: scenesDone(c), total: c.scenes.length }))),
-        h("span", { class: "progress-bar" }, h("span", { style: `width:${Math.round(scenesDone(c) / c.scenes.length * 100)}%` }))))),
-    gists.length > 0 && h("section", { class: "card" }, h("h3", {}, t("progress.gists")),
-      gists.map((g) => h("div", { class: "gist-line" },
-        h("p", {}, g.rec.gist),
-        h("p", { class: "muted small" }, t("progress.gist.where", { title: g.c.title_ko, k: g.k + 1, date: g.rec.updated_at }))))),
-    retells.length > 0 && h("section", { class: "card" }, h("h3", {}, t("progress.retells")),
-      retells.map((g) => h("div", { class: "gist-line" },
-        h("p", { lang: "en" }, g.rec.retell_text),
-        h("p", { class: "muted small" }, t("progress.gist.where", { title: g.c.title_ko, k: g.k + 1, date: g.rec.updated_at }))))),
-    h("p", { class: "muted small" }, t("progress.recording")),
+        h("span", { class: "progress-bar" }, h("span", { style: `width:${Math.round(scenesDone(c) / c.scenes.length * 100)}%` })))),
+      ...(gists.length ? [h("h3", {}, t("progress.gists")),
+        ...gists.map((g) => h("div", { class: "gist-line" },
+          h("p", {}, g.rec.gist),
+          h("p", { class: "muted small" }, t("progress.gist.where", { title: g.c.title_ko, k: g.k + 1, date: g.rec.updated_at }))))] : []),
+      ...(retells.length ? [h("h3", {}, t("progress.retells")),
+        ...retells.map((g) => h("div", { class: "gist-line" },
+          h("p", { lang: "en" }, g.rec.retell_text),
+          h("p", { class: "muted small" }, t("progress.gist.where", { title: g.c.title_ko, k: g.k + 1, date: g.rec.updated_at }))))] : []),
+      h("p", { class: "muted small" }, t("progress.recording"))),
   ].filter(Boolean));
 }
 
@@ -639,7 +643,7 @@ const scriptsReady = new Promise((done) => {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", done, { once: true });
   else done();
 });
-Promise.all([getJSON("i18n/ko.json?v=2026122301"), getJSON("data/contents.json?v=2026111222"), scriptsReady])
+Promise.all([getJSON("i18n/ko.json?v=2026122401"), getJSON("data/contents.json?v=2026111222"), scriptsReady])
   .then(([text, data]) => {
     state.text = text;
     state.contents = data.contents ?? [];
