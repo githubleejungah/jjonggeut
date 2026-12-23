@@ -61,6 +61,7 @@ site/                 정적 웹앱 (이 폴더만 배포)
   js/slide.js         이동 중 슬라이드 규칙: 묶음, 바퀴 순서, 남은 결과 (화면 없음)
   js/words.js         내 단어 넣기: 붙여 넣은 글 나누기, 미리보기
   js/speak.js         문장으로 말하기: 뜻을 보고 문장 전체를 말해 보기
+  js/garden.js        토끼의 당근밭: 표현이 얼마나 오래 남았는지 보여 주기
   js/commute.js       이동 중 화면: 시간, 소리, 화면 켜 두기
   js/player.js        문장 단위 재생, 따라 말하기 쉬는 시간
   js/recorder.js      녹음 (https에서만)

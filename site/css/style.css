@@ -561,3 +561,17 @@ details.series > summary:focus-visible { outline: 2px solid var(--accent); outli
 .speak-ko { font-size: 1.3rem; font-weight: 700; line-height: 1.5; margin: 4px 0 16px; word-break: keep-all; }
 .speak-en { font-size: 1.2rem; line-height: 1.5; margin: 0 0 8px; padding-top: 12px; border-top: 1px dashed var(--border); }
 .speak-answers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+/* 토끼의 당근밭 (2026-12-24). 흙은 밝은 화면과 어두운 화면에서 같은 색을 쓴다 */
+.garden-head { display: flex; gap: 12px; align-items: center; }
+.garden-head h3, .garden-head p { margin: 0 0 4px; }
+.garden-rows { list-style: none; margin: 12px 0 10px; padding: 0; display: grid; gap: 10px; }
+.garden-row p { margin: 0 0 4px; display: flex; align-items: baseline; gap: 6px; }
+.garden-num { margin-left: auto; color: var(--accent-ink); }
+.garden-bed { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 2px; min-height: 40px; padding: 4px 8px; border-radius: 12px; background: #5b4334; }
+.garden-bed svg { width: 24px; height: 30px; flex: none; }
+.garden-more { color: #fff; font-weight: 700; font-size: .9rem; margin-left: 4px; align-self: center; }
+.garden-row.none .garden-bed { opacity: .45; }
+.talk-log > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.talk-log > summary::before { content: "+"; width: 1em; text-align: center; }
+.talk-log[open] > summary::before { content: "-"; }
