@@ -112,6 +112,7 @@ const Speech = (() => {
     useDefaultVoice: false,
     unlocked: false,
     lastError: "",        // 정보 화면에 보여 줄 마지막 음성 오류
+    spoken: 0,            // 지금까지 정말 소리 낸 문장 수. 되풀이하는 화면이 소리 없이 헛도는지 알아본다 (AC-108)
 
     toggle(owner, makeParts) {
       if (this.owner === owner && this.status === "playing") return this.pause();
@@ -185,8 +186,12 @@ const Speech = (() => {
           }
           finish();
         };
-        u.onstart = () => { started = true; };
-        u.onend = () => (started || Date.now() - sentAt > 300 ? finish() : fail("소리 없이 끝남"));
+        u.onstart = () => { started = true; this.spoken += 1; };
+        u.onend = () => {
+          if (!started && Date.now() - sentAt <= 300) { fail("소리 없이 끝남"); return; }
+          if (!started && !finished) this.spoken += 1;      // 시작 신호를 안 주는 기기도 있다
+          finish();
+        };
         u.onerror = (e) => {
           if (e.error === "interrupted" || e.error === "canceled") return;
           fail(e.error || "오류");

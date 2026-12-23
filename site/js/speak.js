@@ -44,6 +44,14 @@ if (typeof module !== "undefined") module.exports = Speak;
 
 /* ---------- 화면 ---------- */
 
+const REPEAT_GAP = 2000;          // 계속 듣기에서 문장 사이의 쉼 (AC-100, AS-38)
+const speakView = { stop: null }; // 계속 듣는 중이면 멈추는 함수
+// 다른 화면이나 다른 앱으로 가면 되풀이를 멈춘다 (AC-107)
+function cleanupSpeak() { speakView.stop?.(); }
+if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") cleanupSpeak();
+});
+
 // 말해 볼 예문: 뜻이 있는 것만 (뜻이 문제이므로)
 const speakSentences = (id) => sentencesOf(itemOf(id)).filter((s) => s.ko);
 
@@ -71,7 +79,7 @@ function renderSpeak() {
   speech.voiceFor("en-US", true);                                   // 첫 문장을 읽기 전에 음성 목록을 부르게 한다
   let run = Speak.start(items);
   const box = h("div", {});
-  const next = (ok) => { speech.stop(); run = Speak.answer(run, ok); draw(); window.scrollTo(0, 0); };
+  const next = (ok) => { cleanupSpeak(); speech.stop(); run = Speak.answer(run, ok); draw(); window.scrollTo(0, 0); };
 
   const draw = () => {
     const item = Speak.current(run);
@@ -88,13 +96,37 @@ function renderSpeak() {
     const list = speakSentences(item.id);
     const s = list[item.ex] ?? list[0];
     // 내 예문은 기기 안 음성으로만 읽는다 (AC-20)
-    const say = () => speech.start("speak", [{ text: s.en, lang: "en-US", local: Boolean(s.personal) }]);
+    const line = { text: s.en, lang: "en-US", local: Boolean(s.personal) };
+    const say = () => speech.start("speak", [line]);
+
+    // 계속 듣기: 멈추거나 다음으로 갈 때까지 2초 쉬고 되풀이한다 (AC-100, AC-101)
+    const silent = h("p", { class: "warn-line small", role: "status", hidden: true }, t("listen.novoice"));
+    const loopBtn = h("button", { class: "play-pill", type: "button", onclick: () => (speakView.stop ? speakView.stop() : repeat()) });
+    const drawLoop = () => loopBtn.replaceChildren(icon(speakView.stop ? "stop" : "repeat"), t(speakView.stop ? "speak.loop.stop" : "speak.loop"));
+    const repeat = () => {
+      let on = true;
+      silent.hidden = true;
+      speakView.stop = () => { on = false; speakView.stop = null; speech.stop(); keepScreenOn(false); drawLoop(); };
+      keepScreenOn(true);
+      drawLoop();
+      const round = () => {
+        const before = speech.spoken;
+        speech.start("speak", [line, { pause: REPEAT_GAP }], () => {
+          if (!on) return;
+          if (speech.spoken === before) { speakView.stop(); silent.hidden = false; return; }     // 소리가 안 났다 (AC-108)
+          round();
+        });
+      };
+      round();
+    };
+    drawLoop();
 
     const below = h("div", { "aria-live": "polite" });
     const solve = () => {                                           // AC-92
       below.replaceChildren(
         h("p", { class: "speak-en", lang: "en" }, ...(s.match ? markText(s.en, s.match) : [s.en])),
-        speech.supported ? h("button", { class: "play-pill", type: "button", onclick: say }, icon("play"), t("speak.again")) : "",
+        speech.supported ? loopBtn : "",
+        silent,
         s.personal && Review.getSettings().slide_sound && !speech.voiceFor("en-US", true) ? h("p", { class: "warn-line small" }, t("slide.nolocal")) : "",
         h("p", { class: "muted small" }, t("speak.judge")),
         h("div", { class: "speak-answers" },

@@ -12,6 +12,7 @@ const commuteView = {
   playing: false,
   box: null,
   lock: null,
+  wantLock: false,    // 화면을 켜 두어야 하는지. 틀어 놓기(listen.js)와 계속 듣기(speak.js)도 함께 쓴다
   lockRefused: false,
 };
 
@@ -135,6 +136,7 @@ function todayWords() {
 /* ---------- 화면 켜 두기 (Wake Lock API) ---------- */
 // 화면이 꺼지면 브라우저가 읽기를 멈춘다. 도는 동안에만 켜 두고, 거절되면 화면에 알린다 (AC-10, AC-11)
 async function keepScreenOn(on) {
+  commuteView.wantLock = on;
   if (!on) {
     commuteView.lock?.release().catch(() => {});
     commuteView.lock = null;
@@ -143,12 +145,12 @@ async function keepScreenOn(on) {
   if (commuteView.lock) return;
   try {
     const lock = await navigator.wakeLock.request("screen");
-    if (!commuteView.playing || commuteView.lock) { lock.release().catch(() => {}); return; }   // 기다리는 사이 멈췄다
+    if (!commuteView.wantLock || commuteView.lock) { lock.release().catch(() => {}); return; }   // 기다리는 사이 멈췄다
     commuteView.lock = lock;
     lock.addEventListener("release", () => { if (commuteView.lock === lock) commuteView.lock = null; });
   } catch {
     commuteView.lockRefused = true;       // 지원하지 않거나(wakeLock 없음) 배터리 절약 모드로 거절
-    const note = commuteView.box?.querySelector(".slide-note");
+    const note = document.querySelector(".slide-note");
     if (note) note.hidden = false;
   }
 }
