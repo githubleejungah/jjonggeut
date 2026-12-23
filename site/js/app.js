@@ -9,6 +9,7 @@
      #/loop/<id>/<단계>   오늘의 루프 6단계 (loop.js)
      #/done/<id>          마침·축하 (loop.js)
      #/commute            이동 중 슬라이드 (commute.js)
+     #/speak              문장으로 말하기 (speak.js)
      #/words              내 단어 넣기 (words.js)
      #/link               클로드 연결 (link.js)
      #/progress           내 기록 (6단계)
@@ -340,7 +341,7 @@ function renderHome() {
       linkRow("#/review", "cards", t("home.review"),
         due > 0 ? t("home.review.desc", { n: due }) : t("home.review.none", { n: Review.getCards().length })),
       talkRow(),
-      linkRow("#/words", "plus", t("mywords.title"), t("home.words.desc")),
+      linkRow("#/speak", "mic", t("speak.title"), t("speak.row")),
       linkRow("#/progress", "chart", t("home.progress"), t("home.progress.desc"))),
     // 대화 듣기는 접어 둔다 (AC-60). 없애지는 않는다: 단어만으로는 문장 듣기가 늘기 어렵다
     h("details", { class: "home-more" },
@@ -547,7 +548,8 @@ function renderAbout() {
     h("nav", { class: "link-list" },
       linkRow("#/interests", "plus", t("interest.title"),
         interests.length ? interestNames(interests) : t("interest.none")),
-      linkRow("#/link", "both", t("link.title"), t(Link.isOn() ? "link.row.on" : "link.row.off"))),
+      linkRow("#/link", "both", t("link.title"), t(Link.isOn() ? "link.row.on" : "link.row.off")),
+      linkRow("#/words", "plus", t("mywords.title"), t("about.words.desc"))),      // 저절로 담기지 않을 때 쓰는 길 (AC-88)
     backupSection(),
     h("section", { class: "card" },
       h("h3", {}, t("about.sources")),
@@ -602,6 +604,7 @@ function route() {
   else if (hash === "#/review") renderReview();
   else if (hash === "#/commute") renderCommute();
   else if (hash === "#/commute/mix") renderCommute(true);
+  else if (hash === "#/speak") renderSpeak();
   else if (hash === "#/words") renderWords();
   else if (hash === "#/link") renderLink();
   else if (hash === "#/story") renderWelcome(1, true);
@@ -636,7 +639,7 @@ const scriptsReady = new Promise((done) => {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", done, { once: true });
   else done();
 });
-Promise.all([getJSON("i18n/ko.json?v=2026122204"), getJSON("data/contents.json?v=2026111222"), scriptsReady])
+Promise.all([getJSON("i18n/ko.json?v=2026122301"), getJSON("data/contents.json?v=2026111222"), scriptsReady])
   .then(([text, data]) => {
     state.text = text;
     state.contents = data.contents ?? [];

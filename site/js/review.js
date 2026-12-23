@@ -401,6 +401,10 @@ const Review = (() => {
     write("cards", getCards().filter((c) => c.id !== id));
     if (store.remove) store.remove(`${PREFIX}review:${id}`);
     else write(`review:${id}`, null);
+    for (const k of ["mix", "speak"]) {                 // 섞어 복습과 말하기에 나온 날
+      const { [id]: gone, ...rest } = read(k, {});
+      if (gone) write(k, rest);
+    }
     if (!id.startsWith("w:")) return;
     const strip = (day) => Object.fromEntries(Object.entries(day).map(([k, v]) => [k, Array.isArray(v) ? v.map((x) => (x === id ? "w:" : x)) : v]));
     write("today", strip(getToday()));
