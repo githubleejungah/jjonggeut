@@ -405,6 +405,9 @@ const Review = (() => {
       const { [id]: gone, ...rest } = read(k, {});
       if (gone) write(k, rest);
     }
+    const heard = read("listen", {});                   // 틀어 놓기의 순서. 듣던 자리가 밀리지 않게 한다
+    const at = heard.order?.indexOf(id) ?? -1;
+    if (at >= 0) write("listen", { order: heard.order.filter((x) => x !== id), pos: at < heard.pos ? heard.pos - 1 : heard.pos });
     if (!id.startsWith("w:")) return;
     const strip = (day) => Object.fromEntries(Object.entries(day).map(([k, v]) => [k, Array.isArray(v) ? v.map((x) => (x === id ? "w:" : x)) : v]));
     write("today", strip(getToday()));

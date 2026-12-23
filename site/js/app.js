@@ -10,6 +10,7 @@
      #/done/<id>          마침·축하 (loop.js)
      #/commute            이동 중 슬라이드 (commute.js)
      #/speak              문장으로 말하기 (speak.js)
+     #/listen             틀어 놓기 (listen.js)
      #/words              내 단어 넣기 (words.js)
      #/link               클로드 연결 (link.js)
      #/progress           내 기록 (6단계)
@@ -342,6 +343,7 @@ function renderHome() {
         due > 0 ? t("home.review.desc", { n: due }) : t("home.review.none", { n: Review.getCards().length })),
       talkRow(),
       linkRow("#/speak", "mic", t("speak.title"), t("speak.row")),
+      linkRow("#/listen", "repeat", t("listen.title"), t("listen.row")),
       linkRow("#/progress", "chart", t("home.progress"), t("home.progress.desc"))),
     // 대화 듣기는 접어 둔다 (AC-60). 없애지는 않는다: 단어만으로는 문장 듣기가 늘기 어렵다
     h("details", { class: "home-more" },
@@ -598,6 +600,8 @@ function route() {
   // 루프 화면 안에서 단계만 바꿀 때는 원음 플레이어를 그대로 둔다 (같은 파일을 다시 받지 않게)
   if (!(page === "loop" && id === loopView.contentId)) cleanupLoop();
   cleanupCommute();
+  cleanupSpeak();
+  cleanupListen();
   if (page !== "review") cleanupReview();
   else loopView.player?.stop();
   // 처음 시작 화면을 마치지 않았으면 먼저 그것부터 (정보 화면은 언제든 볼 수 있게 예외)
@@ -609,6 +613,7 @@ function route() {
   else if (hash === "#/commute") renderCommute();
   else if (hash === "#/commute/mix") renderCommute(true);
   else if (hash === "#/speak") renderSpeak();
+  else if (hash === "#/listen") renderListen();
   else if (hash === "#/words") renderWords();
   else if (hash === "#/link") renderLink();
   else if (hash === "#/story") renderWelcome(1, true);
@@ -643,7 +648,7 @@ const scriptsReady = new Promise((done) => {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", done, { once: true });
   else done();
 });
-Promise.all([getJSON("i18n/ko.json?v=2026122401"), getJSON("data/contents.json?v=2026111222"), scriptsReady])
+Promise.all([getJSON("i18n/ko.json?v=2026122402"), getJSON("data/contents.json?v=2026111222"), scriptsReady])
   .then(([text, data]) => {
     state.text = text;
     state.contents = data.contents ?? [];
