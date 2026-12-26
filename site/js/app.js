@@ -321,7 +321,6 @@ function renderHome() {
   const interests = Review.getSettings().interests;
   const cur = currentContent();      // 이어 들을 대화. 큰 버튼은 단어에 주고 대화는 아래 줄로 (2026-12-20 결정)
   const met = Review.goalMet(Review.getCards());
-  const due = reviewDue();
   const words = wordsToday();
   app.replaceChildren(...[
     h("p", { class: "tagline" }, t("app.tagline")),
@@ -332,7 +331,8 @@ function renderHome() {
         h("div", { class: "start-text" },
           h("h2", {}, t("home.today")),
           h("p", { class: "info-line" }, words.due ? t("home.words.due", { n: words.due })
-            : words.fresh ? t(Review.bundlesToday() ? "home.words.more" : "home.words.new", { n: words.fresh }) : t("home.words.none")),
+            : words.fresh ? t("home.words.new", { n: words.fresh })
+            : t(words.waiting ? "home.words.waiting" : words.rest ? "home.words.rest" : words.more ? "home.words.more" : "home.words.none")),
           met && h("p", { class: "goal-line" }, icon("check"), t("home.goal.met")))),
       h("button", { class: "btn primary", type: "button", onclick: openCommute },
         ...withIcon("walk", t(Slide.session() ? "home.commute.resume" : "home.commute")))),
@@ -340,7 +340,8 @@ function renderHome() {
     rabbitCard(),
     h("nav", { class: "link-list" },
       linkRow("#/review", "cards", t("home.review"),
-        due > 0 ? t("home.review.desc", { n: due }) : t("home.review.none", { n: Review.getCards().length })),
+        words.due ? t("home.review.desc", { n: words.due }) : words.later ? t("home.review.later", { n: words.later })
+          : t("home.review.none", { n: Review.getCards().length })),
       talkRow(),
       linkRow("#/speak", "mic", t("speak.title"), t("speak.row")),
       linkRow("#/listen", "repeat", t("listen.title"), t("listen.row")),
@@ -612,6 +613,7 @@ function route() {
   else if (hash === "#/review") renderReview();
   else if (hash === "#/commute") renderCommute();
   else if (hash === "#/commute/mix") renderCommute(true);
+  else if (hash === "#/commute/more") renderCommute(false, true);
   else if (hash === "#/speak") renderSpeak();
   else if (hash === "#/listen") renderListen();
   else if (hash === "#/words") renderWords();
@@ -648,7 +650,7 @@ const scriptsReady = new Promise((done) => {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", done, { once: true });
   else done();
 });
-Promise.all([getJSON("i18n/ko.json?v=2026122402"), getJSON("data/contents.json?v=2026111222"), scriptsReady])
+Promise.all([getJSON("i18n/ko.json?v=2026122601"), getJSON("data/contents.json?v=2026111222"), scriptsReady])
   .then(([text, data]) => {
     state.text = text;
     state.contents = data.contents ?? [];

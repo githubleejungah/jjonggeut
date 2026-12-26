@@ -28,10 +28,10 @@ const Review = (() => {
   const HISTORY_KEEP = 20;
 
   // interests: 처음 시작할 때 고른 관심사(최대 3개), onboarded: 처음 시작 화면을 마쳤는지
-  const DEFAULT_SETTINGS = { daily_goal: 10, min_goal: 3, interests: [], onboarded: false, theme: "peach",
-    slide_size: 8, slide_sound: true, mine_only: false };      // 이동 중: 한 묶음의 단어 수(5~10), 소리, 새 단어는 내 단어만
-  const SECONDS_PER_CARD = 30;      // 남은 시간 계산용 (한 장에 약 30초)
-  const MIN_NEW_RATIO = 0.3;        // 하루 목표 중 새 카드에 남겨 둘 비율
+  const DEFAULT_SETTINGS = { interests: [], onboarded: false, theme: "peach",
+    slide_size: 8, new_per_day: 5, slide_sound: true, mine_only: false };      // 이동 중: 복습 한 묶음의 단어 수(5~10), 하루 새 단어 수, 소리, 새 단어는 내 단어만
+  const DAY_REVIEWS = 40;           // 하루 복습은 여기까지. 넘으면 다음 날로 넘기고 새 단어를 쉰다 (AS-40)
+  const NEW_MIN = 3, NEW_MAX = 10;  // 하루 새 단어 수로 고를 수 있는 값 (AS-39)
 
   // ----- 저장소 -----
   // 브라우저 localStorage를 쓰되, 못 쓰는 환경(사생활 보호 창, 시험)에서는 메모리에 둔다.
@@ -109,7 +109,10 @@ const Review = (() => {
     if (becameLongTerm) rec.long_term_at = now;
     write(`review:${id}`, rec);
 
+    const wasDue = prev.history.length > 0 && prev.next_review_at <= now;
+    const reviewed = reviewedToday();                        // 이번 것을 일지에 적기 전에 센다
     const firstToday = markToday(id, status);
+    if (wasDue) write("today", { ...getToday(), reviewed: [...new Set([...reviewed, id])] });
     markLog(now, id, status, { isNew: prev.history.length === 0, becameLongTerm });
     return { status, record: rec, firstToday };
   }
@@ -270,7 +273,7 @@ const Review = (() => {
   function getToday() {
     const t = read("today", null);
     if (t && t.date === today()) return t;
-    return { date: today(), seen: [], wrong: [], misconceptions: [], corrected: [] };
+    return { date: today(), seen: [], reviewed: [], wrong: [], misconceptions: [], corrected: [] };
   }
   function markToday(id, status) {
     const t = getToday();
@@ -415,23 +418,18 @@ const Review = (() => {
   }
 
   // 하루 목표 달성 (2026-12-20 결정, AC-32): 오늘 차례인 복습을 끝내고, 단어 한 묶음을 마쳤거나 대화를 한 단계 이상 했다
-  // 담기만 하고 아직 떠올려 보지 않은 단어는 복습이 아니라 새 단어라서 세지 않는다
-  // terms: 복습 카드 목록 (4단계 전에는 빈 목록)
+  // 복습은 오늘 몫(40개까지)만 본다. 새 단어를 쉬는 날은 복습만 마쳐도 된다 (AC-116)
+  // terms: 복습 카드 목록
   function goalMet(terms = []) {
-    const now = today();
-    const t = getToday();
-    const reviewsLeft = terms.some((term) => {
-      const rec = get(term.id);
-      return rec && rec.history.length > 0 && rec.next_review_at <= now && !t.seen.includes(term.id);
-    });
+    const { due: left, rest } = dayPlan(terms);
     const loopSteps = Object.values(loopToday()).reduce((n, steps) => n + steps.length, 0);
-    return !reviewsLeft && (bundlesToday() >= 1 || loopSteps >= 1);
+    return !left.length && (rest || bundlesToday() >= 1 || loopSteps >= 1);
   }
 
   // ----- 오늘 할 카드 목록 만들기 -----
-  // 복습 예정 카드를 먼저(급한 상태 순), 남는 자리만큼 새 카드. 오늘 이미 본 카드는 다시 넣지 않는다.
+  // 급한 상태 순. 오늘 이미 본 카드는 다시 넣지 않는다.
   const URGENCY = { misconception: 0, confused: 1, unknown: 2, shaky: 3, known: 4 };
-  // 차례가 된 카드 모두 (급한 순, 하루 목표로 자르지 않는다). 이동 중 슬라이드도 쓴다
+  // 차례가 된 카드 모두 (급한 순, 하루 몫으로 자르지 않는다). 섞어 복습, 말하기, 틀어 놓기가 뺄 것을 고를 때 쓴다
   function due(terms) {
     const seen = getToday().seen;
     const now = today();
@@ -442,45 +440,19 @@ const Review = (() => {
         URGENCY[a.rec.status] - URGENCY[b.rec.status] || a.rec.next_review_at.localeCompare(b.rec.next_review_at))
       .map(({ term }) => term);
   }
-  // extra: 목표를 채운 뒤 "더 하기"를 눌렀을 때 오늘만 늘리는 장 수
-  function plan(terms, { extra = 0 } = {}) {
-    const daily_goal = getSettings().daily_goal + extra;
-    const t = getToday();
-    const now = today();
-    const fresh = terms.filter((term) => !t.seen.includes(term.id) && !get(term.id));
-    const left = Math.max(daily_goal - t.seen.length, 0);
-    const dueIds = due(terms).map((term) => term.id);
-
-    // 새 카드 최소 자리 (2026-11-12 사용자 의견: "어제 본 만큼 복습을 끝내야 새 단어가 나와서 지루하다")
-    //   하루 목표의 30%(10장이면 3장)는 새 카드에 남겨 둔다. 새로움이 동기를 지켜 준다.
-    //   복습이 밀리면(목표의 2배 넘게 쌓이면) 복습 빚을 막으려고 새 카드는 1장만.
-    //   밀려난 복습은 가장 안정된 카드(앎, 상자가 높은 것)라서 하루 늦어져도 손해가 작다.
-    const newToday = t.seen.filter((id) => (get(id)?.first_at ?? today()) === now).length;
-    const minNew = dueIds.length > daily_goal * 2 ? 1 : Math.max(1, Math.round(daily_goal * MIN_NEW_RATIO));
-    const reserve = Math.min(Math.max(minNew - newToday, 0), fresh.length, left);
-    const reviewPart = dueIds.slice(0, left - reserve);
-    const newPart = fresh.slice(0, Math.max(left - reviewPart.length, 0)).map((x) => x.id);
-    return {
-      goal: daily_goal,
-      done: t.seen.length,
-      queue: interleave(reviewPart, newPart),
-      reviewCount: reviewPart.length,
-      newCount: newPart.length,
-      dueTotal: dueIds.length,
-      minutesLeft: Math.ceil(((reviewPart.length + newPart.length) * SECONDS_PER_CARD) / 60),
-    };
-  }
-
-  // 복습과 새 카드를 섞는다: 복습 2장마다 새 카드 1장 (예: 복 복 새 복 복 새 …)
-  // 한쪽을 몰아서 내지 않으면 지루함이 덜하고, 섞어 풀기(교차 학습)가 구별하는 힘을 키운다.
-  function interleave(reviews, fresh) {
-    const out = [];
-    let r = 0, f = 0;
-    while (r < reviews.length || f < fresh.length) {
-      for (let k = 0; k < 2 && r < reviews.length; k++) out.push(reviews[r++]);
-      if (f < fresh.length) out.push(fresh[f++]);
-    }
-    return out;
+  // ----- 하루 몫 (2026-12-26, AC-110~AC-112) -----
+  // 홈의 두 숫자, 이동 중 묶음, 복습 화면, 하루 목표가 모두 이 함수로 센다.
+  //   due: 오늘 할 복습(급한 순) / later: 다음 날로 넘어가는 복습 수 / rest: 새 단어를 쉬는 날 / newLeft: 오늘 남은 새 단어 수
+  // 담기만 하고 아직 떠올려 보지 않은 단어는 복습이 아니라 새 단어다
+  const reviewedToday = (t = getToday()) => t.reviewed ?? t.seen.filter((id) => !(getLog()[t.date]?.new ?? []).includes(id));   // 앞의 것이 없으면 2026-12-26 전의 기록
+  const newPerDay = () => Math.min(Math.max(Math.round(Number(getSettings().new_per_day)) || 5, NEW_MIN), NEW_MAX);
+  function dayPlan(terms) {
+    const all = due(terms).filter((term) => !isUntried(term.id));
+    const done = reviewedToday().length;
+    const list = all.slice(0, Math.max(DAY_REVIEWS - done, 0));
+    const rest = done + all.length > DAY_REVIEWS;           // 마친 것까지 더해야 도중에 새 단어가 다시 나오지 않는다
+    const learned = getLog()[today()]?.new.length ?? 0;
+    return { due: list, later: all.length - list.length, rest, newLeft: rest ? 0 : Math.max(newPerDay() - learned, 0) };
   }
 
   // ----- 현황: 상태별 개수 -----
@@ -528,11 +500,11 @@ const Review = (() => {
   return {
     classify, nextBox, intervalFor, record, get, getToday, getSettings, setSettings,
     load: read, save: write,          // slide.js가 같은 저장소와 앞머리를 쓰게
-    plan, due, counts, makeQuiz, today, addDays, useStore, useClock,
+    dayPlan, newPerDay, due, counts, makeQuiz, today, addDays, useStore, useClock,
     getLog, ensureLog, stats, exportAll, importAll, planWrap, practice, markWrapped,
     getLoop, saveLoop, markLoopStep, loopToday, getLoopLog, studyDays, studyStreak, markBundle, bundlesToday, goalMet, LOOP_STEPS,
     getCards, hasCard, addCard, addWords, setExample, removeCard, isUntried, soon, normalizeWord, shuffle,
-    INTERVALS, MAINTAIN_BOX,
+    INTERVALS, MAINTAIN_BOX, DAY_REVIEWS, NEW_MIN, NEW_MAX,
   };
 })();
 

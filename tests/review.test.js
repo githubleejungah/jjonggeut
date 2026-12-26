@@ -89,19 +89,6 @@ test("날짜가 바뀌면 오늘 기록이 새로 시작", () => {
   assert.equal(Review.getToday().seen.length, 0);
 });
 
-test("오늘 할 카드: 복습 예정(급한 순) 먼저, 남는 자리에 새 카드, 목표 개수까지", () => {
-  const mem = fresh("2026-11-12");
-  const terms = ["a", "b", "c", "d", "e"].map((id) => ({ id, stage: "design", level: 2 }));
-  mem.set("jg:v1:settings", JSON.stringify({ daily_goal: 3 }));
-  mem.set("jg:v1:review:a", JSON.stringify({ box: 2, status: "known", next_review_at: "2026-11-12", history: [], lapses: 0 }));
-  mem.set("jg:v1:review:b", JSON.stringify({ box: 1, status: "misconception", next_review_at: "2026-11-12", history: [], lapses: 0 }));
-  mem.set("jg:v1:review:c", JSON.stringify({ box: 3, status: "known", next_review_at: "2026-11-20", history: [], lapses: 0 }));
-  const p = Review.plan(terms);
-  assert.deepEqual(p.queue, ["b", "a", "d"]);          // 착각 b → 복습 a → 새 카드 d (c는 아직 날짜 안 됨)
-  assert.equal(p.reviewCount, 2);
-  assert.equal(p.newCount, 1);
-});
-
 test("확인 문제: 보기 4개, 정답 1개, 혼동 쌍이 오답 보기에 꼭 들어감", () => {
   fresh();
   const terms = ["poc", "mvp", "x1", "x2", "x3", "x4"].map((id) => ({ id, stage: "discovery", level: 3 }));
@@ -220,30 +207,6 @@ test("마무리: 본 카드가 적고 틀린 것도 없으면 건너뛴다", () 
   assert.deepEqual(Review.planWrap([]), []);
 });
 
-// ----- 새 카드 최소 자리와 섞기 (2026-11-12 추가) -----
-test("복습이 목표만큼 쌓여도 새 카드 3장은 나오고, 복습 2장마다 새 카드 1장씩 섞인다", () => {
-  fresh("2026-11-11");
-  const terms = Array.from({ length: 30 }, (_, i) => ({ id: `t${i}`, stage: "build", level: 2 }));
-  for (let i = 0; i < 12; i++) Review.record(`t${i}`, { confidence: "sure", correct: true });  // 내일 복습 12장
-  setDate("2026-11-12");
-  const p = Review.plan(terms);
-  assert.equal(p.queue.length, 10);
-  assert.equal(p.newCount, 3);
-  assert.equal(p.reviewCount, 7);
-  const kinds = p.queue.map((id) => (Number(id.slice(1)) < 12 ? "R" : "N")).join("");
-  assert.equal(kinds, "RRNRRNRRNR");
-});
-
-test("복습이 목표의 2배 넘게 밀리면 새 카드는 1장만", () => {
-  fresh("2026-11-11");
-  const terms = Array.from({ length: 40 }, (_, i) => ({ id: `t${i}`, stage: "build", level: 2 }));
-  for (let i = 0; i < 25; i++) Review.record(`t${i}`, { confidence: "sure", correct: true });
-  setDate("2026-11-12");
-  const p = Review.plan(terms);
-  assert.equal(p.newCount, 1);
-  assert.equal(p.reviewCount, 9);
-});
-
 // ----- 오늘의 루프 기록과 하루 목표 달성 (2026-11-12 추가) -----
 test("루프 단계 기록: 콘텐츠 기록과 날짜별 기록에 함께 남는다", () => {
   fresh("2026-11-12");
@@ -282,8 +245,7 @@ test("표현 카드: 담으면 목록에 들어가고, 먼저 떠올린 결과�
   Review.addCard({ id: "voa-a:1", content_id: "voa-a", expr: 1, text: "give out" }, "no");
   assert.equal(Review.get("voa-a:1").status, "unknown");
   setDate("2026-11-13");
-  const p = Review.plan(Review.getCards());
-  assert.equal(p.dueTotal, 2);                                               // 내일 둘 다 복습 차례
+  assert.equal(Review.dayPlan(Review.getCards()).due.length, 2);                                               // 내일 둘 다 복습 차례
 });
 
 test("내 기록: 연속 공부일은 오늘(안 했으면 어제)부터 끊기지 않은 날 수", () => {
@@ -305,9 +267,9 @@ test("복습: 담은 표현 카드는 다음 날 오늘 할 카드에 나오고,
   Review.addCard({ id: "c:1", content_id: "c", expr: 1, text: "give out" }, "knew");
   Review.addCard({ id: "c:2", content_id: "c", expr: 2, text: "take on" }, "no");
   const cards = Review.getCards();
-  assert.equal(Review.plan(cards).queue.length, 0);                 // 담은 날은 복습 차례가 아니다
+  assert.equal(Review.dayPlan(cards).due.length, 0);                 // 담은 날은 복습 차례가 아니다
   setDate("2026-11-13");
-  assert.deepEqual(Review.plan(cards).queue.sort(), ["c:1", "c:2"]);
+  assert.deepEqual(Review.dayPlan(cards).due.map((c) => c.id).sort(), ["c:1", "c:2"]);
   Review.record("c:1", { confidence: "sure", correct: true, quiz: "recall" });
   assert.equal(Review.get("c:1").next_review_at, "2026-11-16");       // 상자 2 → 3일 뒤
   Review.record("c:2", { confidence: "sure", correct: false, quiz: "recall" });

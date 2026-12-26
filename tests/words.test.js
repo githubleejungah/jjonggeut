@@ -55,7 +55,7 @@ test("12개를 담아도 그날 복습이 그대로 나온다", () => {
   Review.addCard({ ...EXPRS[0] }, "knew");
   setDate("2026-12-21");
   paste(Array.from({ length: 12 }, (_, i) => `word${String.fromCharCode(97 + i)} | | 뜻`).join("\n"));
-  assert.deepEqual(Review.plan(Review.getCards()).queue, ["c:0"]);
+  assert.deepEqual(Review.dayPlan(Review.getCards()).due.map((c) => c.id), ["c:0"]);
 });
 
 test("AC-19: 이미 담은 단어는 새 카드 0장 (대소문자·빈칸 차이, 같은 글 안에서도)", () => {
