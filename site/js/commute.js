@@ -98,38 +98,41 @@ function mixButton(primary = false) {
     h("p", { class: "muted small center" }, t("mix.desc")));
 }
 
-// 지금 할 수 있는 단어: 차례가 된 복습(due)과 새 단어(fresh).
+// 지금 할 수 있는 단어: 오늘 몫의 복습(due)과 새 단어(fresh), 그리고 오늘 남은 새 단어 수(newLeft).
 // 새 단어는 붙여 넣은 것 먼저, 그다음 아직 카드가 없는 표현 (콘텐츠 고르기 화면의 순서)
 function wordPool() {
   const cards = Review.getCards();
-  const due = Review.due(cards).map((k) => k.id).filter((id) => !Review.isUntried(id) && itemOf(id));
+  const day = Review.dayPlan(cards.filter((k) => itemOf(k.id)));
   const mine = cards.map((k) => k.id).filter((id) => Review.isUntried(id) && itemOf(id));
-  // '내 단어만 외우기'(AC-59)는 여기서만 거른다. 이미 외운 기본 표현은 카드가 있어 위의 due에 남는다
+  // '내 단어만 외우기'(AC-59)는 여기서만 거른다. 이미 외운 기본 표현은 카드가 있어 day.due에 남는다
   const exprs = Review.getSettings().mine_only ? [] : sortedContents().flatMap((c) => (c.expressions ?? []).map((_, n) => `${c.id}:${n}`))
     .filter((id) => !Review.get(id));
-  return { due, fresh: [...mine, ...exprs] };
+  // 결과를 아직 안 누른 새 단어도 오늘 몫에 든다
+  const waiting = Slide.pending().filter((p) => p.kind === "new").length;
+  return { due: day.due.map((k) => k.id), later: day.later, rest: day.rest, waiting,
+    newLeft: Math.max(day.newLeft - waiting, 0), fresh: [...mine, ...exprs] };
 }
-// 복습이 남아 있으면 복습 먼저, 다 끝났으면 새 단어
-function pickBundle() {
-  const { due, fresh } = wordPool();
-  return Slide.choose(due, fresh, undefined, hasSentence);
+// 오늘 몫의 복습 먼저, 다 끝났으면 오늘 몫의 새 단어. 몫을 마쳤으면 null
+// more: '새 단어 n개 더'를 눌렀다 (AC-113)
+function pickBundle(more = false) {
+  const { due, fresh, newLeft } = wordPool();
+  return Slide.choose(due, fresh.slice(0, newLeft || (more ? Review.newPerDay() : 0)), undefined, hasSentence);
 }
 
 // 홈의 진행 링: 오늘 떠올린 단어 수 / 오늘 할 단어 수
-//   복습이 남았으면 복습까지, 아니면 새 단어 한 묶음. 한 묶음을 마쳤으면 꽉 찬다
+//   오늘 몫 = 남은 복습(40개까지) + 남은 새 단어. 몫을 마치면 꽉 찬다
 function wordsToday() {
-  const { due, fresh } = wordPool();
+  const { due, fresh, newLeft, waiting, later, rest } = wordPool();
   const done = Review.getToday().seen.length;
-  const size = Slide.clampSize(Review.getSettings().slide_size);
-  const total = due.length ? done + due.length : Review.bundlesToday() ? done : Math.min(size, done + fresh.length);
-  return { done, total: Math.max(total, done, 1), due: due.length, fresh: Math.min(size, fresh.length) };
+  const left = Math.min(newLeft, fresh.length);
+  return { done, total: Math.max(done + due.length + left + waiting, 1), due: due.length, fresh: left, waiting, later, rest, more: fresh.length > 0 };
 }
 
 // 클로드에 알려 줄 오늘 단어의 글자 (AC-43): 오늘 떠올린 단어 + 남은 복습. 둘 다 없으면 새 단어 한 묶음
 function todayWords() {
   const { due, fresh } = wordPool();
   const today = [...Review.getToday().seen, ...due];
-  const ids = today.length ? today : fresh.slice(0, Slide.clampSize(Review.getSettings().slide_size));
+  const ids = today.length ? today : fresh.slice(0, Review.newPerDay());
   return [...new Set(ids.map((id) => itemOf(id)?.text).filter(Boolean))];
 }
 
@@ -167,18 +170,18 @@ function openCommute() {
   location.hash = "#/commute";
 }
 
-// mix: '섞어서 더 하기'로 왔다. 멈춘 묶음이 있으면 그것부터 (버리지 않는다)
-function renderCommute(mix = false) {
+// mix: '섞어서 더 하기'로, more: '새 단어 n개 더'로 왔다. 멈춘 묶음이 있으면 그것부터 (버리지 않는다)
+function renderCommute(mix = false, more = false) {
   renderTopbar(false);
   commuteView.box = h("section", { class: "card slide", "aria-live": "off" });
   app.replaceChildren(h("h2", {}, t("slide.title")), commuteView.box);
   if (Slide.session()) drawPaused();
-  else startBundle(mix);
+  else startBundle(mix, more);
 }
 
-function startBundle(mix = Slide.session()?.kind === "mix") {
+function startBundle(mix = Slide.session()?.kind === "mix", more = false) {
   startedMix = mix;
-  const bundle = mix ? pickMix() : pickBundle();
+  const bundle = mix ? pickMix() : pickBundle(more);
   if (!bundle) { drawEmpty(); return; }
   Slide.start(bundle);
   playCommute();
@@ -322,10 +325,27 @@ function drawPaused() {
       } }, ...withIcon("play", t("slide.resume"))),
       soundButton()),
     h("p", { class: "center small" },
-      h("button", { class: "text-btn", type: "button", onclick: () => { const mix = st.kind === "mix"; Slide.abandon(); startBundle(mix); } }, t("slide.restart"))));
+      h("button", { class: "text-btn", type: "button", onclick: () => { Slide.abandon(); startBundle(st.kind === "mix", st.kind === "new"); } }, t("slide.restart"))));
+}
+
+// 오늘 몫을 마친 뒤에 고를 것: 섞어서 더 하기, 새 단어 n개 더 (AC-113). 넘어간 복습과 쉬는 까닭도 알린다
+function afterToday() {
+  const { later, rest, fresh } = wordPool();
+  return h("div", {},
+    rest && h("p", { class: "muted small center" }, later ? t("day.later", { n: later, max: Review.DAY_REVIEWS }) : t("day.rest", { max: Review.DAY_REVIEWS })),
+    mixButton(true),
+    fresh.length > 0 && h("button", { class: "btn wide", type: "button", onclick: () => {
+      if (Review.getSettings().slide_sound) speech.unlock();
+      if (location.hash === "#/commute/more") route(); else location.hash = "#/commute/more";
+    } }, ...withIcon("arrow", t("day.more", { n: Math.min(Review.newPerDay(), fresh.length) }))));
 }
 
 function drawEmpty() {
+  const { later, fresh } = wordPool();
+  if (later || fresh.length) {
+    commuteView.box.replaceChildren(h("p", {}, t("day.done")), afterToday(), h("a", { class: "btn wide", href: "#/" }, t("back")));
+    return;
+  }
   const mineOnly = Review.getSettings().mine_only;
   commuteView.box.replaceChildren(
     h("p", {}, t(mineOnly ? "slide.empty.mine" : "slide.empty")),
@@ -408,6 +428,7 @@ function renderBundleDone(n, bundle, mix = false) {
   const met = Review.goalMet(Review.getCards());
   const firstGoal = met && Review.getSettings().celebrated_on !== Review.today();
   if (firstGoal) Review.setSettings({ celebrated_on: Review.today() });
+  const dayDone = !mix && !pickBundle();        // 오늘 몫이 더 없다
   rabbitNext = bundle;
   const occ = todayOccasion();
   const { art, note } = rabbitMoment(occ);
@@ -419,11 +440,11 @@ function renderBundleDone(n, bundle, mix = false) {
       note,
       n > 0 && h("p", {}, t("slide.done", { n })),
       h("p", { class: "muted small" }, t("slide.done.desc"))),
-    h("button", { class: "btn primary wide", type: "button", onclick: () => {
+    dayDone ? afterToday() : h("button", { class: "btn primary wide", type: "button", onclick: () => {
       if (Review.getSettings().slide_sound) speech.unlock();
       go(mix ? "#/commute/mix" : "#/commute")();
     } }, ...withIcon("arrow", t(mix ? "mix.more" : "slide.more"))),
-    mix ? "" : mixButton(),
+    mix || dayDone ? "" : mixButton(),
     h("button", { class: "btn wide", type: "button", onclick: go("#/") }, t("back")));
   window.scrollTo(0, 0);
   if (firstGoal && !occ?.solemn) requestAnimationFrame(() => confetti(art, occ?.confetti));
@@ -442,8 +463,15 @@ function slideSettings() {
   for (let n = Slide.MIN_SIZE; n <= Slide.MAX_SIZE; n++) {
     size.append(h("option", { value: n, selected: n === Slide.clampSize(Review.getSettings().slide_size) && "selected" }, t("slide.size.n", { n })));
   }
+  const fresh = h("select", { class: "rate-select", id: "new-per-day",
+    onchange: (ev) => Review.setSettings({ new_per_day: Number(ev.currentTarget.value) }) });
+  for (let n = Review.NEW_MIN; n <= Review.NEW_MAX; n++) {
+    fresh.append(h("option", { value: n, selected: n === Review.newPerDay() && "selected" }, t("slide.size.n", { n })));
+  }
   return h("section", { class: "card" },
     h("h3", {}, t("slide.title")),
+    h("p", { class: "rate-row" }, h("label", { for: "new-per-day" }, t("day.new")), fresh),
+    h("p", { class: "muted small" }, t("day.new.desc", { max: Review.DAY_REVIEWS })),
     h("p", { class: "rate-row" }, h("label", { for: "slide-size" }, t("slide.size")), size),
     h("p", { class: "muted small" }, t("slide.size.desc")),
     h("label", { class: "check-line" },

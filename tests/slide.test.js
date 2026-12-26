@@ -48,7 +48,7 @@ test("AC-08: 복습 묶음은 함께 보여 주는 바퀴가 0번", () => {
   Slide.start({ kind: "review", ids: ids(5) });
   const steps = runAll();
   assert.equal(steps.filter((s) => s.front === "both").length, 0);
-  assert.equal(steps.length, 25);
+  assert.equal(steps.length, 15);              // 5개 × 3바퀴 (AC-114)
 });
 
 test("AC-07: 한 바퀴에 한 번씩, 바퀴가 바뀔 때도 같은 단어가 이어지지 않는다", () => {
@@ -125,9 +125,8 @@ test("그사이 다른 화면에서 기록한 단어는 남은 결과에서 빠�
   assert.deepEqual(Slide.pending(), []);
 });
 
-test("복습 차례: 하루 목표를 넘겨도 모두 주고, 급한 것부터", () => {
+test("복습 차례: 차례가 된 것을 모두 주고, 급한 것부터", () => {
   fresh();
-  Review.setSettings({ daily_goal: 3 });
   for (const id of ids(12)) Review.addCard(card(id), id === "c:7" ? "no" : "knew");
   setDate("2026-12-21");
   const due = Review.due(Review.getCards());
@@ -216,7 +215,7 @@ test("AC-55: 단어로 묻는 복습은 마지막 바퀴에서만 예문을 읽�
   Slide.start({ kind: "review", ids: ids(5) });
   const read = runAll().filter((s) => s.readExample);
   assert.equal(read.length, 5);
-  assert.ok(read.every((s) => s.lap === 5));
+  assert.ok(read.every((s) => s.lap === 3));
 });
 
 test("문장 묶음의 결과: 나왔으면 다음 간격, 안 나왔으면 1일 뒤. 누르기 전에는 그대로", () => {
@@ -264,7 +263,7 @@ test("AC-59: 내 단어만 외우기를 켜면 안 외운 기본 표현만 빠�
   const due = wordPool().due;
   assert.deepEqual([...due].sort(), ["c:0", "c:1"]);
   Review.setSettings({ mine_only: true });
-  assert.deepEqual(wordPool(), { due, fresh: ["w:late", "c:2"] });
+  assert.deepEqual([wordPool().due, wordPool().fresh], [due, ["w:late", "c:2"]]);
   ["w:late", "c:2"].forEach((id) => Review.record(id, { confidence: "sure", correct: true }));
   Review.markBundle();
   assert.equal(Review.goalMet(Review.getCards()), false);      // 외운 기본 표현의 복습이 남았다

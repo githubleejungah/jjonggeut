@@ -7,7 +7,7 @@
         (보기 고르기보다 직접 떠올리기가 오래 남는다: 산출 효과·인출 연습)
      2. 확신도: 확실해요 / 헷갈려요 / 몰라요   (확신하고 틀린 '착각'을 따로 잡으려고: Butterfield & Metcalfe 2001)
      3. 답 보기 → 채점: 맞았어요 / 일부 / 아직   (버튼마다 다음 복습이 며칠 뒤인지 보여 준다)
-   오늘 할 카드는 Review.plan: 급한 순(착각 → 헷갈림 → …), 하루 목표 개수까지.
+   오늘 할 카드는 Review.dayPlan: 급한 순(착각 → 헷갈림 → …), 하루 40개까지. 이동 중 묶음과 같은 몫이다.
    ========================================================= */
 
 const reviewView = { players: new Map() };      // 콘텐츠별 문장 재생기 (복습 화면을 떠나면 정리)
@@ -35,17 +35,13 @@ function playCardSentence(c, i) {
   p.playSentences(c.sentences, [i]);
 }
 
-// 오늘 복습할 카드 수 (홈에 보여 준다)
-function reviewDue() {
-  const cards = Review.getCards().filter((k) => cardInfo(k));
-  return Review.plan(cards).queue.length;
-}
+// 하루 몫 (AC-110~AC-112). 콘텐츠에서 빠진 표현은 세지 않는다. 홈, 이동 중, 복습 화면이 함께 쓴다 (AC-115)
+const dayPlan = () => Review.dayPlan(Review.getCards().filter((k) => cardInfo(k)));
 
 function renderReview() {
   renderTopbar(false);
-  const cards = Review.getCards().filter((k) => cardInfo(k));
-  const pl = Review.plan(cards);
-  const queue = pl.queue.map((id) => cards.find((k) => k.id === id));
+  const cards = Review.getCards().filter((k) => cardInfo(k) && !Review.isUntried(k.id));
+  const { due: queue, later } = dayPlan();
   const result = { right: 0, again: 0 };
   const box = h("div", {});
   let pos = 0;
@@ -56,7 +52,7 @@ function renderReview() {
       h("section", { class: "card welcome" },
         Rabbit.el({ chub: rabbitState().chub, wear: todayOccasion()?.wear, label: t("rabbit.alt") }, "rabbit-art"),
         h("p", {}, cards.length ? t("review.none") : t("review.empty")),
-        cards.length > 0 && h("p", { class: "muted small" }, t("review.next", { date: nextDueDate(cards) }))),
+        cards.length > 0 && h("p", { class: "muted small" }, later ? t("review.later", { n: later }) : t("review.next", { date: nextDueDate(cards) }))),
       mixButton(true),
       h("a", { class: "btn wide", href: "#/" }, t("back")));
     return;

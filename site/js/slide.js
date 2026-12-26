@@ -30,7 +30,7 @@ const Slide = ((Review) => {
   const TO_SENTENCE = { front: "cloze", back: "sentence", frontMs: 6000, backMs: 4000 };
   const LAPS = {
     new: [BOTH, BOTH, ...RECALL],
-    review: [...RECALL.slice(0, -1), TO_WORD_THEN_EXAMPLE],
+    review: [TO_MEANING, TO_WORD, TO_WORD_THEN_EXAMPLE],         // 다시 배우는 날은 짧게 (AC-114)
     sentence: [TO_SENTENCE, TO_SENTENCE, TO_SENTENCE],
     mix: [TO_SENTENCE, TO_SENTENCE, TO_SENTENCE],
   };
@@ -116,7 +116,12 @@ const Slide = ((Review) => {
     return session;
   }
 
-  const session = () => read().session;
+  // 바퀴 수를 줄이기 전에(2026-12-26) 멈춰 둔 묶음은 지금 바퀴 수에 맞춘다
+  function session() {
+    const s = read().session;
+    const laps = s && LAPS[s.kind].length;
+    return s && s.orders.length > laps ? { ...s, orders: s.orders.slice(0, laps), lap: Math.min(s.lap, laps - 1) } : s;
+  }
   function abandon() { write({ session: null }); }        // '새로 시작': 기록은 남기지 않는다
 
   // 지금 보여 줄 것
