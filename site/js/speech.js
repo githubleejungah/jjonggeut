@@ -75,6 +75,9 @@ const Speech = (() => {
     return s.replace(/([.?!])\s+/g, "$1\n").split("\n").map((x) => x.trim()).filter(Boolean);
   }
 
+  // 이 문장을 읽는 데 적어도 걸릴 시간(밀리초)을 어림한다. 신호가 너무 일찍 온 것을 가려낼 때만 쓴다
+  const roughMs = (text, lang, rate) => (text.length * (lang.startsWith("ko") ? 120 : 55)) / rate;
+
   /* ---------- 재생 (브라우저에서만) ---------- */
 
   const speech = {
@@ -136,6 +139,9 @@ const Speech = (() => {
     //  ② 끝 신호(onend)가 안 와도 감시 타이머로 다음 문장
     //  ③ 아이폰 잠금 풀기: 버튼을 누른 순간 빈 문장을 한 번 말한다
     //  ④ 말하기 전 resume() (크롬에서 일시정지에 걸린 채 남는 경우)
+    //  ⑤ 신호를 다 믿지 않는다 (2026-12-26 "두 번째 문장이 끝까지 안 나온다" 신고)
+    //     시작이나 끝 신호가 빠지거나 일찍 오면, 읽는 중인 문장을 다 읽은 줄 알고 다음 시작의 cancel()로 잘랐다.
+    //     그래서 소리가 나는 동안은 기다리고, 끝까지 간 재생 뒤에는 cancel()을 부르지 않는다 (halt)
     run(from) {
       if (!this.supported) return;
       this.halt();
@@ -163,6 +169,7 @@ const Speech = (() => {
 
       const say = (p, i, isRetry) => {
         const u = new SpeechSynthesisUtterance(p.text);
+        this.current = u;                              // 붙잡아 두지 않으면 도중에 치워져 끝 신호가 오지 않는 브라우저가 있다
         u.lang = p.lang;
         const voice = p.local ? this.voiceFor(p.lang, true) : this.useDefaultVoice ? null : this.voiceFor(p.lang);
         if (p.local && !voice) { this.lastError = "기기 안 음성 없음"; next(i + 1); return; }
@@ -171,7 +178,10 @@ const Speech = (() => {
 
         let started = false;
         let finished = false;
+        let heardBusy = false;                         // 소리 내는 중이라고 한 적이 있는지
+        let quiet = 0;                                 // 잇따라 쉬고 있다고 한 횟수
         const sentAt = Date.now();
+        const rough = roughMs(p.text, p.lang, this.rate);
         const finish = () => { if (!finished) { finished = true; next(i + 1); } };
         const fail = (reason) => {
           if (finished || myToken !== this.token) return;
@@ -189,7 +199,8 @@ const Speech = (() => {
         u.onstart = () => { started = true; this.spoken += 1; };
         u.onend = () => {
           if (!started && Date.now() - sentAt <= 300) { fail("소리 없이 끝남"); return; }
-          if (!started && !finished) this.spoken += 1;      // 시작 신호를 안 주는 기기도 있다
+          if (!started && !finished) { started = true; this.spoken += 1; }      // 시작 신호를 안 주는 기기도 있다
+          if (speechSynthesis.speaking && Date.now() - sentAt < rough) return;    // ⑤ 아직 읽는 중이다. 아래 감시가 끝을 알아챈다
           finish();
         };
         u.onerror = (e) => {
@@ -205,9 +216,12 @@ const Speech = (() => {
           if (finished || myToken !== this.token) { clearInterval(this.watch); return; }
           const waited = Date.now() - sentAt;
           const busy = speechSynthesis.speaking || speechSynthesis.pending;
-          if (!started && !busy && waited > 1500) fail("시작되지 않음");
-          else if (started && !busy && waited > 800) finish();
-          else if (!started && waited > 4000) fail("시작되지 않음");
+          heardBusy ||= speechSynthesis.speaking;
+          quiet = busy ? 0 : quiet + 1;
+          if (!started && heardBusy && quiet) { started = true; this.spoken += 1; }   // 시작 신호가 빠졌지만 소리는 났다
+          if (started) { if (quiet > 1 && waited > Math.max(800, rough)) finish(); }
+          else if (quiet && waited > 1500) fail("시작되지 않음");
+          else if (waited > 4000 + rough * 2) { speechSynthesis.cancel(); fail("시작되지 않음"); }   // 멎었다. 못 읽은 말을 치운다
         }, 500);
       };
 
@@ -239,7 +253,7 @@ const Speech = (() => {
       this.token += 1;
       clearTimeout(this.timer);
       clearInterval(this.watch);
-      if (this.supported) speechSynthesis.cancel();
+      if (this.supported && this.status === "playing") speechSynthesis.cancel();   // ⑤ 끝까지 간 뒤라면 남은 소리를 자르지 않는다
     },
 
     setStatus(status) {
